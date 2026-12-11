@@ -29,5 +29,19 @@ class BanditTests(unittest.TestCase):
         with patch("engine.random.random", return_value=0.9):
             self.assertEqual(b.choose(), 2)
 
+class LanguageUpdateTests(unittest.TestCase):
+    def test_arithmetic(self):
+        self.assertEqual(run("set x to 20\nsubtract 2 from x\nmultiply x by 3\ndivide x by 4\nmod x by 5\nprint x"), "3")
+    def test_condition(self):
+        self.assertEqual(run('set x to 2\nif x greater than 3\nprint "yes"\nelse\nprint "no"\nend if'), "no")
+    def test_while(self):
+        self.assertEqual(run("set x to 0\nwhile x less than 3\nadd 1 to x\nprint x\nend while"), "1\n2\n3")
+    def test_variable_repeat(self):
+        self.assertEqual(run("set n to 2\nrepeat n times\nprint 7\nend repeat"), "7\n7")
+    def test_limits(self):
+        for source in ("set x to 1\ndivide x by 0", "while 1 equal to 1\nend while", "repeat -1 times\nend repeat"):
+            with self.assertRaises(ValueError):
+                run(source)
+
 if __name__ == "__main__":
     unittest.main()
