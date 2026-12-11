@@ -1,48 +1,142 @@
 import re
 import random
+import json
+import operator
 
+NAME = r'[a-zA-Z_]\w*'
+VALUE = rf'(?:-?[0-9]{{1,9}}|{NAME})'
+COMPARE = {'greater than': operator.gt, 'less than': operator.lt,
+           'equal to': operator.eq, 'not equal to': operator.ne,
+           'at least': operator.ge, 'at most': operator.le}
+COND = rf'({VALUE}) ({"|".join(COMPARE)}) ({VALUE})'
+RULES = [
+    (rf'set ({NAME}) to ({VALUE})', 'set'),
+    (rf'add ({VALUE}) to ({NAME})', 'add'),
+    (rf'subtract ({VALUE}) from ({NAME})', 'subtract'),
+    (rf'multiply ({NAME}) by ({VALUE})', 'multiply'),
+    (rf'divide ({NAME}) by ({VALUE})', 'divide'),
+    (rf'mod ({NAME}) by ({VALUE})', 'mod'),
+    (rf'print ({VALUE})', 'print'),
+    (r'print ("(?:[^"\\]|\\.)*")', 'text'),
+]
 
 def run(source):
-    lines = [(i, s.strip()) for i, s in enumerate(source.splitlines(), 1) if s.strip()]
-    def parse(pos=0, nested=False):
+    if len(source) > 50000:
+        raise ValueError('Превышен размер программы')
+    lines = [(i, s.strip()) for i, s in enumerate(source.splitlines(), 1)
+             if s.strip() and not s.strip().startswith('#')]
+    if len(lines) > 200:
+        raise ValueError('Максимум 200 строк')
+
+    def parse(pos=0, stops=()):
         nodes = []
         while pos < len(lines):
-            i, s = lines[pos]; pos += 1
-            if s == 'end repeat':
-                if not nested: raise ValueError(f'Строка {i}: лишний конец цикла')
-                return nodes, pos
-            m = re.fullmatch(r'repeat (\d{1,4}) times', s)
+            i, s = lines[pos]
+            pos += 1
+            if s in stops:
+                return nodes, pos, s
+            m = re.fullmatch(rf'repeat ({VALUE}) times', s)
             if m:
-                body, pos = parse(pos, True)
-                nodes.append((i, 'repeat', int(m[1]), body)); continue
-            for pattern, op in [(r'set ([a-zA-Z_]\w*) to (-?\d{1,9}|[a-zA-Z_]\w*)', 'set'), (r'add (-?\d{1,9}|[a-zA-Z_]\w*) to ([a-zA-Z_]\w*)', 'add'), (r'print (-?\d{1,9}|[a-zA-Z_]\w*)', 'print')]:
+                body, pos, _ = parse(pos, ('end repeat',))
+                nodes.append((i, 'repeat', m[1], body))
+                continue
+            m = re.fullmatch(rf'(if|while) {COND}', s)
+            if m:
+                kind, *cond = m.groups()
+                body, pos, end = parse(pos, ('else', 'end if') if kind == 'if' else ('end while',))
+                other = []
+                if end == 'else':
+                    other, pos, _ = parse(pos, ('end if',))
+                nodes.append((i, kind, cond, body, other))
+                continue
+            for pattern, op in RULES:
                 m = re.fullmatch(pattern, s)
                 if m:
-                    nodes.append((i, op, *m.groups())); break
-            else: raise ValueError(f'Строка {i}: неизвестная команда')
-        if nested: raise ValueError('Не найден end repeat')
-        return nodes, pos
-    if len(lines)>200: raise ValueError('Максимум 200 строк')
-    nodes, _ = parse(); env = {}; output = []; steps = 0
-    def value(s):
-        if s.lstrip('-').isdigit(): return int(s)
-        if s not in env: raise ValueError(f'Переменная {s} не определена')
-        return env[s]
-    def execute(nodes):
+                    args = m.groups()
+                    if op == 'text':
+                        try:
+                            args = (json.loads(args[0]),)
+                        except ValueError:
+                            raise ValueError(f'Строка {i}: неверная строка') from None
+                    nodes.append((i, op, *args))
+                    break
+            else:
+                raise ValueError(f'Строка {i}: неизвестная команда или конец блока')
+        if stops:
+            raise ValueError(f'Не найден {stops[-1]}')
+        return nodes, pos, None
+
+    nodes, _, _ = parse()
+    env, output = {}, []
+    steps = 0
+    output_size = 0
+
+    def tick(i):
         nonlocal steps
+        steps += 1
+        if steps > 10000:
+            raise ValueError(f'Строка {i}: превышен лимит операций')
+
+    def value(s):
+        if re.fullmatch(r'-?[0-9]+', s):
+            return int(s)
+        if s not in env:
+            raise ValueError(f'Переменная {s} не определена')
+        return env[s]
+
+    def store(name, number):
+        if abs(number) > 10**100:
+            raise ValueError('Число слишком велико')
+        env[name] = number
+
+    def emit(s):
+        nonlocal output_size
+        output_size += len(s) + 1
+        if output_size > 100000:
+            raise ValueError('Превышен лимит вывода')
+        output.append(s)
+
+    def condition(cond):
+        a, op, b = cond
+        return COMPARE[op](value(a), value(b))
+
+    def execute(nodes):
         for i, op, *args in nodes:
-            steps += 1
-            if steps > 10000: raise ValueError('Превышен лимит операций')
+            tick(i)
             try:
-                if op == 'set': env[args[0]] = value(args[1])
-                elif op == 'add': env[args[1]] = value(args[1]) + value(args[0])
-                elif op == 'print': output.append(str(value(args[0])))
+                if op == 'set':
+                    store(args[0], value(args[1]))
+                elif op in ('add', 'subtract'):
+                    a, b = args
+                    store(b, value(b) + value(a) if op == 'add' else value(b) - value(a))
+                elif op in ('multiply', 'divide', 'mod'):
+                    a, b = args
+                    x, y = value(a), value(b)
+                    if op != 'multiply' and y == 0:
+                        raise ValueError('Деление на ноль')
+                    store(a, x*y if op == 'multiply' else x//y if op == 'divide' else x%y)
+                elif op == 'print':
+                    emit(str(value(args[0])))
+                elif op == 'text':
+                    emit(args[0])
                 elif op == 'repeat':
-                    for _ in range(args[0]):
-                        steps += 1
-                        if steps > 10000: raise ValueError('Превышен лимит операций')
+                    count = value(args[0])
+                    if count < 0:
+                        raise ValueError('Отрицательное число повторений')
+                    for _ in range(count):
+                        tick(i)
                         execute(args[1])
-            except ValueError as e: raise ValueError(f'Строка {i}: {e}') from None
+                elif op == 'if':
+                    execute(args[1] if condition(args[0]) else args[2])
+                elif op == 'while':
+                    while condition(args[0]):
+                        tick(i)
+                        execute(args[1])
+            except ValueError as e:
+                if str(e).startswith('Строка '):
+                    raise
+                raise ValueError(f'Строка {i}: {e}') from None
+
     execute(nodes)
     return '\n'.join(output)
 
