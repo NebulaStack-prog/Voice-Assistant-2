@@ -1,8 +1,11 @@
 import re
 import sys
+from pathlib import Path
 from math import sqrt
 
 from PySide6.QtCore import (
+    QIODevice,
+    QSaveFile,
     QLocale,
     QPoint,
     QPointF,
@@ -28,6 +31,8 @@ from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtTextToSpeech import QTextToSpeech
 from PySide6.QtWidgets import (
     QApplication,
+    QFileDialog,
+    QMessageBox,
     QHBoxLayout,
     QLabel,
     QMenu,
@@ -132,6 +137,7 @@ class Window(QWidget):
             QPushButton:focus, QPushButton#primary:focus, QPlainTextEdit:focus {border:2px solid #ffca60;}
             QPlainTextEdit {background:#0b111e; border:2px solid #30415b; border-radius:10px;
                             font:15px "Consolas", "DejaVu Sans Mono"; padding:4px;}
+            QMessageBox {background:#162135;}
             QMenu {background:#162135; border:1px solid #354258; padding:5px;}
             QMenu::item {padding:7px 22px;}
             QMenu::item:selected {background:#304661;}
@@ -207,7 +213,21 @@ class Window(QWidget):
         row.addWidget(
             button("К Nesty", lambda: self.switch(False), "back", compact=True)
         )
-        row.addWidget(QLabel("NLang"))
+        self.path = None
+        self.file_button = QPushButton("Файл")
+        menu = QMenu(self.file_button)
+        for label, key, fn in [
+            ("Создать", "Ctrl+N", self.new_file),
+            ("Открыть…", "Ctrl+O", self.open_file),
+            ("Сохранить", "Ctrl+S", self.save_file),
+            ("Сохранить как…", "F12", lambda: self.save_file(True)),
+            ("Прочитать строку", "F6", self.read_line),
+        ]:
+            action = menu.addAction(label + "\t" + key)
+            action.triggered.connect(fn)
+            QShortcut(QKeySequence(key), self, activated=fn)
+        self.file_button.setMenu(menu)
+        row.addWidget(self.file_button)
         row.addStretch()
         row.addWidget(
             button("Читать код · Ctrl+L", self.read_code, "sound", compact=True)
@@ -263,8 +283,105 @@ class Window(QWidget):
         self.motion = self.option("motion", "Анимация", True)
         self.motion.toggled.connect(self.robot.animate)
         self.robot.animate(self.motion.isChecked())
+        self.editor.document().modificationChanged.connect(self.update_title)
+        self.update_title()
         self.editor.textChanged.connect(self.edited)
         self.error_line = None
+
+    def update_title(self):
+        name = self.path.name if self.path else "Без имени"
+        dirty = self.editor.document().isModified()
+        self.setWindowTitle(f"{name}{' *' if dirty else ''} — Nesty AI · NLang")
+        self.file_button.setText("Файл *" if dirty else "Файл")
+        description = name + (", есть изменения" if dirty else "")
+        self.file_button.setToolTip(description)
+        self.file_button.setAccessibleName("Файл, " + description)
+        self.editor.setAccessibleDescription(description)
+
+    def confirm_changes(self):
+        if not self.editor.document().isModified():
+            return True
+        box = QMessageBox(self)
+        box.setWindowTitle("Несохранённые изменения")
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText("Сохранить изменения в программе «" +
+                    (self.path.name if self.path else "Без имени") + "»?")
+        role = QMessageBox.ButtonRole
+        save = box.addButton("Сохранить", role.AcceptRole)
+        discard = box.addButton("Не сохранять", role.DestructiveRole)
+        cancel = box.addButton("Отмена", role.RejectRole)
+        box.setDefaultButton(save)
+        box.setEscapeButton(cancel)
+        box.exec()
+        return box.clickedButton() is discard or (box.clickedButton() is save and self.save_file())
+
+    def closeEvent(self, event):
+        if self.confirm_changes():
+            self.speech.stop()
+            event.accept()
+        else:
+            event.ignore()
+
+    def load_program(self, path, source):
+        self.speech.stop()
+        self.path = path
+        self.editor.setPlainText(source)
+        self.output.clear()
+        self.update_title()
+        self.switch(True)
+
+    def new_file(self):
+        if self.confirm_changes():
+            self.load_program(None, "")
+
+    def open_file(self):
+        filename, _ = QFileDialog.getOpenFileName(
+            self, "Открыть программу", str(self.path or ""), "NLang (*.nlang);;Текст (*.txt)"
+        )
+        if not filename or not self.confirm_changes():
+            return
+        path = Path(filename)
+        try:
+            with path.open("r", encoding="utf-8-sig") as stream:
+                source = stream.read(50001)
+            if len(source) > 50000 or "\x00" in source:
+                raise ValueError("Нужен текстовый файл до 50 000 символов.")
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "Не удалось открыть файл", f"Ожидается текст UTF-8.\n{error}")
+            return
+        self.load_program(path, source)
+
+    def save_file(self, save_as=False):
+        path = self.path
+        if save_as or path is None:
+            filename, _ = QFileDialog.getSaveFileName(
+                self, "Сохранить программу", str(path or "Программа.nlang"), "NLang (*.nlang)"
+            )
+            if not filename:
+                return False
+            path = Path(filename)
+        source = self.editor.toPlainText()
+        if len(source) > 50000 or "\x00" in source:
+            QMessageBox.warning(self, "Не удалось сохранить файл",
+                                "Допускается до 50 000 символов без нулевого символа.")
+            return False
+        data = source.encode("utf-8")
+        target = QSaveFile(str(path))
+        if (not target.open(QIODevice.OpenModeFlag.WriteOnly)
+                or target.write(data) != len(data) or not target.commit()):
+            QMessageBox.warning(self, "Не удалось сохранить файл", target.errorString())
+            return False
+        self.path = path
+        self.editor.document().setModified(False)
+        self.update_title()
+        self.pose("happy", "Сохранено")
+        return True
+
+    def read_line(self):
+        if self.panel.isHidden():
+            self.switch(True)
+        block = self.editor.textCursor().block()
+        self.say(f"Строка {block.blockNumber() + 1}. {block.text().strip() or 'Пустая строка'}")
 
     def option(self, key, title, default=False):
         action = QAction(title, self.preferences_menu)
@@ -342,6 +459,7 @@ class Window(QWidget):
         self.status.setText(text or MOODS[state])
 
     def edited(self):
+        self.output.clear()
         self.error_line = None
         self.jump.hide()
         self.result_title.show()
@@ -380,6 +498,7 @@ class Window(QWidget):
         if self.panel.isHidden():
             self.switch(True)
         self.clear_rating()
+        self.output.clear()
         self.error_line = None
         self.jump.hide()
         self.result_title.show()

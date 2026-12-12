@@ -1,12 +1,14 @@
+from pathlib import Path
+from unittest.mock import patch
 import os
 import tempfile
 import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QRect, QSettings, Qt
+from PySide6.QtCore import QRect, QSettings, Qt, QTimer
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from main import MOODS, Window, side_for
 
@@ -76,3 +78,68 @@ class WindowTests(unittest.TestCase):
         w.escape()
         w.open_editor.click()
         self.assertEqual(w.editor.toPlainText(), "print 8")
+
+    def draft(self):
+        self.w.switch(True)
+        self.w.editor.selectAll()
+        self.w.editor.insertPlainText('print "Привет"')
+        self.addCleanup(self.w.editor.document().setModified, False)
+        return Path(self.preferences.fileName()).with_name("Задача.nlang")
+
+    def test_round_trip(self):
+        w = self.w
+        path = self.draft()
+        self.assertIn("*", w.file_button.text())
+        with patch("main.QFileDialog.getSaveFileName", return_value=(str(path), "")):
+            QTest.keyClick(w.editor, Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(path.read_text(encoding="utf-8"), 'print "Привет"')
+        self.assertFalse(w.editor.document().isModified())
+        w.new_file()
+        self.assertEqual(w.editor.toPlainText(), "")
+        with patch("main.QFileDialog.getOpenFileName", return_value=(str(path), "")):
+            w.open_file()
+        w.execute()
+        self.assertEqual(w.output.toPlainText(), "Привет")
+        w.editor.insertPlainText("#")
+        self.assertFalse(w.output.toPlainText())
+
+    def test_cancel_close(self):
+        self.draft()
+        QTimer.singleShot(0, lambda: self.app.activeModalWidget().reject())
+        self.assertFalse(self.w.close())
+        self.assertTrue(self.w.editor.document().isModified())
+
+    def test_cancel_save_on_new(self):
+        self.draft()
+        with patch("main.QFileDialog.getSaveFileName", return_value=("", "")):
+            QTimer.singleShot(0, lambda: self.app.activeModalWidget().defaultButton().click())
+            self.w.new_file()
+        self.assertEqual(self.w.editor.toPlainText(), 'print "Привет"')
+        self.assertTrue(self.w.editor.document().isModified())
+
+    def test_failed_write(self):
+        path = self.draft() / "missing.nlang"
+        with patch("main.QFileDialog.getSaveFileName", return_value=(str(path), "")), \
+                patch.object(QMessageBox, "warning") as warn:
+            self.assertFalse(self.w.save_file())
+            warn.assert_called_once()
+        self.assertIsNone(self.w.path)
+        self.assertTrue(self.w.editor.document().isModified())
+
+    def test_bad_input(self):
+        path = self.draft()
+        with patch("main.QFileDialog.getOpenFileName", return_value=(str(path), "")), \
+                patch.object(QMessageBox, "warning") as warn:
+            self.w.editor.document().setModified(False)
+            for raw in (b"\xff", b"a"*50001, b"\0"):
+                path.write_bytes(raw)
+                self.w.open_file()
+                self.assertEqual(self.w.editor.toPlainText(), 'print "Привет"')
+            self.assertEqual(warn.call_count, 3)
+
+    def test_line_reading(self):
+        self.draft()
+        self.w.editor.insertPlainText("\n")
+        with patch.object(self.w, "say") as say:
+            QTest.keyClick(self.w.editor, Qt.Key.Key_F6)
+            say.assert_called_once_with("Строка 2. Пустая строка")
