@@ -141,8 +141,6 @@ class Window(QWidget):
             QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {background:transparent;}
         """)
         layout = QVBoxLayout(self)
-        margin = max(14, side // 21)
-        layout.setContentsMargins(margin, margin // 2, margin, margin)
         layout.setSpacing(6)
         top = QHBoxLayout()
         layout.addLayout(top)
@@ -172,12 +170,10 @@ class Window(QWidget):
         layout.addWidget(self.caption)
         self.home = QWidget()
         row = QHBoxLayout(self.home)
-        row.setContentsMargins(0, margin // 2, 0, 0)
         row.setSpacing(12)
         self.moods = button("Эмоции", self.choose_mood, "face")
         self.open_editor = button("Редактор", lambda: self.switch(True), "code", True)
         for b in (self.moods, self.open_editor):
-            b.setFixedHeight(max(44, side // 12))
             row.addWidget(b, 1)
         layout.addWidget(self.home)
         self.build_editor(layout)
@@ -231,9 +227,11 @@ class Window(QWidget):
         col.addWidget(self.editor, 3)
         row = QHBoxLayout()
         col.addLayout(row)
-        row.addWidget(QLabel("Результат"))
+        self.result_title = QLabel("Результат")
+        row.addWidget(self.result_title)
         self.jump = button("К ошибке", self.go_to_error)
         self.jump.hide()
+        self.result_title.show()
         row.addWidget(self.jump)
         row.addStretch()
         row.addWidget(
@@ -346,6 +344,7 @@ class Window(QWidget):
     def edited(self):
         self.error_line = None
         self.jump.hide()
+        self.result_title.show()
         self.clear_rating()
         self.pose("curious", "Редактирование")
 
@@ -383,6 +382,7 @@ class Window(QWidget):
         self.clear_rating()
         self.error_line = None
         self.jump.hide()
+        self.result_title.show()
         self.pose("thinking")
         self.robot.repaint()
         try:
@@ -395,6 +395,7 @@ class Window(QWidget):
             if match:
                 self.error_line = int(match[1])
                 self.jump.setText(f"Строка {self.error_line} · F4")
+                self.result_title.hide()
                 self.jump.show()
             if self.learn.isChecked():
                 self.pending = self.agent.choose()
@@ -412,6 +413,15 @@ class Window(QWidget):
         self.output.setFocus()
         if self.auto.isChecked():
             self.say(result)
+
+    def resizeEvent(self, event):
+        side = event.size().width()
+        margin = min(36, max(14, side // 21))
+        self.layout().setContentsMargins(margin, margin // 2, margin, margin)
+        self.home.layout().setContentsMargins(0, margin // 2, 0, 0)
+        for b in (self.moods, self.open_editor):
+            b.setFixedHeight(max(44, side // 12))
+        super().resizeEvent(event)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
