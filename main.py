@@ -56,6 +56,7 @@ end repeat
 print s"""
 
 ICONS = {
+    "mic": "M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0Z M5 11v1a7 7 0 0 0 14 0v-1 M12 19v3 M9 22h6",
     "brand": "M2 10v4 M7 6v12 M12 2v20 M17 7v10 M22 10v4",
     "min": "M5 12h14",
     "close": "M6 6l12 12 M18 6L6 18",
@@ -160,7 +161,7 @@ class Window(QWidget):
         title.setObjectName("brand")
         top.addWidget(title)
         top.addStretch()
-        self.mic = button("Голос F8", self.toggle_voice)
+        self.mic = button("Голосовая команда", self.toggle_voice, "mic", compact=True)
         self.mic.setAccessibleName("Голосовая команда, F8")
         self.mic.setToolTip("Голосовая команда · F8. Справка · F1")
         top.addWidget(self.mic)
@@ -176,7 +177,7 @@ class Window(QWidget):
         self.status = QLabel()
         self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.status)
-        self.caption = QLabel("Выберите эмоцию или откройте редактор NLang")
+        self.caption = QLabel("F8 · Голосовая команда     F1 · Справка")
         self.caption.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.caption.setStyleSheet("color:#b1c2da; font-size:13px")
         self.caption.setWordWrap(True)
@@ -476,7 +477,8 @@ class Window(QWidget):
         self.listener = Listener(self)
         self.listener.listening.connect(self.voice_ready)
         self.listener.finished.connect(self.voice_finished)
-        self.mic.setText("Отмена")
+        self.mic.setIcon(icon("stop", "#ffba75"))
+        self.mic.setToolTip("Отменить · F8 или Esc")
         self.mic.setAccessibleName("Отменить прослушивание, F8")
         self.pose("thinking", "Подготовка…")
         self.listener.start()
@@ -496,7 +498,8 @@ class Window(QWidget):
         worker = self.listener
         self.listener = None
         worker.deleteLater()
-        self.mic.setText("Голос F8")
+        self.mic.setIcon(icon("mic"))
+        self.mic.setToolTip("Голосовая команда · F8. Справка · F1")
         self.mic.setAccessibleName("Голосовая команда, F8")
         if not self.voice_cancelled and self.isActiveWindow():
             self.pose("ready", "Готово")
