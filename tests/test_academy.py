@@ -151,3 +151,17 @@ class AcademyTests(unittest.TestCase):
         a.narration.setChecked(False)
         a.reject()
         self.assertFalse(self.dialog().narration.isChecked())
+
+    def test_large_prompt_in_compact_window(self):
+        a = self.dialog()
+        a.resize(510, 410)
+        a.modes[1][0].setChecked(True)
+        self.app.processEvents()
+        for index in (0, 1, 4, 8):
+            if index:
+                a.show_lesson(index)
+                if index == 8:
+                    a.handle("F2")
+                a.modes[1][0].setChecked(True)
+            self.app.processEvents()
+            self.assertGreaterEqual(a.task.height(), a.task.heightForWidth(a.task.width()))

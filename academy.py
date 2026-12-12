@@ -32,6 +32,20 @@ DEBUG = "set x to 5\nadd 2 to x\nprint x"
 DOCUMENT = "Небольшой шаг тоже важен. Сегодня вы научились запускать код и читать документы."
 
 
+class Instruction(QLabel):
+    """Keep the complete prompt visible when text size or available width changes."""
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.width() > 0:
+            self.setMinimumHeight(max(0, self.heightForWidth(self.width())))
+
+    def setText(self, text):
+        super().setText(text)
+        if self.width() > 200:
+            self.setMinimumHeight(max(0, self.heightForWidth(self.width())))
+
+
 class Academy(QDialog):
     def __init__(self, owner):
         super().__init__(owner)
@@ -56,10 +70,10 @@ class Academy(QDialog):
         self.resize(min(620, self.screen().availableGeometry().width()), 480)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 14, 20, 16)
-        layout.setSpacing(10)
+        layout.setSpacing(8)
         head = QHBoxLayout()
         self.avatar = Robot()
-        self.avatar.setFixedSize(76, 78)
+        self.avatar.setFixedSize(66, 66)
         self.avatar.animate(owner.motion.isChecked())
         head.addWidget(self.avatar)
         labels = QVBoxLayout()
@@ -78,7 +92,7 @@ class Academy(QDialog):
             self.menu.addItem(f"{i}. {lesson[0]}")
         self.menu.activated.connect(self.show_lesson)
         layout.addWidget(self.menu)
-        self.task = QLabel()
+        self.task = Instruction()
         self.task.setObjectName("task")
         self.task.setWordWrap(True)
         self.task.setTextFormat(Qt.TextFormat.PlainText)
@@ -99,7 +113,7 @@ class Academy(QDialog):
             check.toggled.connect(self.preview)
             self.modes.append((check, option))
             layout.addWidget(check)
-        self.message = QLabel()
+        self.message = Instruction()
         self.message.setWordWrap(True)
         self.message.setTextFormat(Qt.TextFormat.PlainText)
         self.message.setStyleSheet("color:#a6f1dc")
@@ -141,6 +155,8 @@ class Academy(QDialog):
         self.practice.setStyleSheet(f"font-size:{20 if large else 16}px;" +
                                     ("background:black;color:white" if contrast else ""))
         self.task.setStyleSheet(f"font-size:{19 if large else 16}px;")
+        if self.task.width() > 200:
+            self.task.setMinimumHeight(max(0, self.task.heightForWidth(self.task.width())))
 
     def apply_modes(self):
         for check, option in self.modes:
@@ -199,11 +215,11 @@ class Academy(QDialog):
         self.progress.setText(f"NESTY ACADEMY    /    Пройдено {len(self.done_ids)} из 8")
         if index == 0:
             self.title.setText("Привет! Я Nesty")
-            self.task.setText("Я помогу освоить редактор, голосовые команды и чтение документов. "
+            self.task.setText("Научимся писать код, управлять голосом и читать документы. "
                               "Enter начинает обучение, Escape пропускает его. F1 повторяет подсказку. "
-                              "Ctrl+Shift+S останавливает речь. Вернуться можно через Ctrl+H.")
+                              "Ctrl+Shift+S останавливает речь. Ctrl+H вернёт к урокам.")
             self.next.setText("Начать" if self.resume == 1 else f"Продолжить с урока {self.resume}")
-            self.message.setText("Можно сочетать режимы. Без выбранных опций действует стандартный режим.")
+            self.message.setText("Режимы можно сочетать или оставить стандартные настройки.")
         elif index == 9:
             self.title.setText("Практика завершена")
             missed = [str(i) for i in range(1, 9) if str(i) not in self.done_ids]
