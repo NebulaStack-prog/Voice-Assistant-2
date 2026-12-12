@@ -4,6 +4,7 @@ from pathlib import Path
 from math import sqrt
 
 from PySide6.QtCore import (
+    QEvent,
     QIODevice,
     QSaveFile,
     QLocale,
@@ -43,6 +44,7 @@ from PySide6.QtWidgets import (
 )
 
 from engine import Bandit, run
+from voice import COMMANDS, Listener
 from robot import MOODS, Robot
 
 EXAMPLE = """set s to 0
@@ -106,6 +108,7 @@ def side_for(area):
 class Window(QWidget):
     def __init__(self, preferences=None):
         super().__init__()
+        self.listener = None
         self.setWindowTitle("Nesty AI · NLang")
         self.setWindowIcon(icon("brand", "#67f6ed"))
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
@@ -157,6 +160,10 @@ class Window(QWidget):
         title.setObjectName("brand")
         top.addWidget(title)
         top.addStretch()
+        self.mic = button("Голос F8", self.toggle_voice)
+        self.mic.setAccessibleName("Голосовая команда, F8")
+        self.mic.setToolTip("Голосовая команда · F8. Справка · F1")
+        top.addWidget(self.mic)
         self.options = button("Настройки", self.settings, "options", compact=True)
         for b in (
             self.options,
@@ -197,6 +204,8 @@ class Window(QWidget):
             ("Ctrl+Shift+S", self.speech.stop),
             ("Ctrl+E", lambda: self.switch(self.panel.isHidden())),
             ("Esc", self.escape),
+            ("F1", self.voice_help),
+            ("F8", self.toggle_voice),
             ("F2", self.settings),
             ("F4", self.go_to_error),
         ]:
@@ -277,6 +286,7 @@ class Window(QWidget):
             self.feedback.append(b)
         self.clear_rating()
         self.preferences_menu = QMenu(self)
+        self.preferences_menu.addAction("Голосовые команды · F1", self.voice_help)
         self.auto = self.option("speech", "Озвучивать результат")
         self.learn = self.option("learn", "Адаптивные подсказки")
         self.learn.toggled.connect(self.clear_rating)
@@ -316,6 +326,9 @@ class Window(QWidget):
         return box.clickedButton() is discard or (box.clickedButton() is save and self.save_file())
 
     def closeEvent(self, event):
+        self.cancel_voice()
+        if self.listener is not None:
+            self.listener.wait()
         if self.confirm_changes():
             self.speech.stop()
             event.accept()
@@ -444,7 +457,92 @@ class Window(QWidget):
         (self.editor if editing else self.open_editor).setFocus()
         self.update()
 
+    def voice_help(self):
+        self.cancel_voice()
+        text = ("F8 — одна команда. Повторное F8 или Esc — отмена.\n"
+                "После сигнала говорите в течение 6 секунд.\n\n"
+                + "\n".join(COMMANDS) +
+                "\n\nПроверьте микрофон по умолчанию и доступ к нему в Windows. "
+                "Если модель недоступна, распакуйте сборку заново. "
+                "При запуске из исходников выполните python prepare_voice.py.")
+        QMessageBox.information(self, "Голосовые команды · F8", text)
+
+    def toggle_voice(self):
+        if self.listener is not None:
+            self.cancel_voice()
+            return
+        self.speech.stop()
+        self.voice_cancelled = False
+        self.listener = Listener(self)
+        self.listener.listening.connect(self.voice_ready)
+        self.listener.finished.connect(self.voice_finished)
+        self.mic.setText("Отмена")
+        self.mic.setAccessibleName("Отменить прослушивание, F8")
+        self.pose("thinking", "Подготовка…")
+        self.listener.start()
+
+    def voice_ready(self):
+        if self.listener is not None and not self.voice_cancelled:
+            self.pose("curious", "Слушаю…")
+            QApplication.beep()
+
+    def cancel_voice(self):
+        if self.listener is not None:
+            self.voice_cancelled = True
+            self.listener.requestInterruption()
+            self.pose("ready", "Отменено")
+
+    def voice_finished(self):
+        worker = self.listener
+        self.listener = None
+        worker.deleteLater()
+        self.mic.setText("Голос F8")
+        self.mic.setAccessibleName("Голосовая команда, F8")
+        if not self.voice_cancelled and self.isActiveWindow():
+            self.pose("ready", "Готово")
+            if worker.action:
+                self.voice_action(worker.action)
+            else:
+                self.pose("error", worker.message)
+                if self.auto.isChecked():
+                    self.say(worker.message)
+
+    def voice_action(self, action):
+        if action in ("next", "previous"):
+            if self.panel.isHidden():
+                self.switch(True)
+            cursor = self.editor.textCursor()
+            op = QTextCursor.MoveOperation
+            if cursor.movePosition(op.NextBlock if action == "next" else op.PreviousBlock):
+                self.editor.setTextCursor(cursor)
+                self.editor.setFocus()
+                self.read_line()
+            else:
+                self.say("Конец программы" if action == "next" else "Начало программы")
+            return
+        if action == "error" and self.error_line is None:
+            self.pose("ready", "Нет строки ошибки")
+            self.say("Нет строки ошибки")
+            return
+        {
+            "editor": lambda: self.switch(True),
+            "home": lambda: self.switch(False),
+            "run": self.execute,
+            "code": self.read_code,
+            "line": self.read_line,
+            "result": self.read_result,
+            "error": self.go_to_error,
+        }[action]()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.ActivationChange and not self.isActiveWindow():
+            self.cancel_voice()
+
     def escape(self):
+        if self.listener is not None:
+            self.cancel_voice()
+            return
         if not self.panel.isHidden():
             self.switch(False)
         else:
@@ -586,6 +684,11 @@ class Window(QWidget):
 
 
 if __name__ == "__main__":
+    if "--check-voice" in sys.argv:
+        import sounddevice
+        from voice import decoder
+        decoder(16000)
+        sys.exit(0)
     app = QApplication(sys.argv)
     window = Window()
     window.show()
