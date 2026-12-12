@@ -46,9 +46,10 @@ from PySide6.QtWidgets import (
 
 from engine import Bandit, run, trace
 from reading import Panel
+from academy import Academy
 
 HELP = """Nesty · Справка
-F2 — настройки и инструменты. Ctrl+E — редактор.
+Ctrl+H — обучение. F2 — настройки и инструменты. Ctrl+E — редактор.
 Ctrl+N — пустой NLang. Ctrl+Shift+N — пример Python.
 Ctrl+O — открыть. Ctrl+S — сохранить. F12 — копия.
 Ctrl+R — запуск. F7 — один шаг. Shift+F7 — сброс.
@@ -238,6 +239,7 @@ class Window(QWidget):
             ("Ctrl+E", lambda: self.switch(self.panel.isHidden())),
             ("Esc", self.escape),
             ("F1", self.voice_help),
+            ("Ctrl+H", self.academy),
             ("F8", self.toggle_voice),
             ("F9", self.dictate),
             ("Ctrl+D", self.show_panel),
@@ -330,6 +332,7 @@ class Window(QWidget):
             self.feedback.append(b)
         self.clear_rating()
         self.preferences_menu = QMenu(self)
+        self.preferences_menu.addAction("Обучение · Ctrl+H", self.academy)
         self.preferences_menu.addAction("Голосовые команды · F1", self.voice_help)
         self.preferences_menu.addAction("Документы · Ctrl+D", lambda: self.show_panel())
         self.preferences_menu.addAction("Субтитры · Ctrl+M", lambda: self.show_panel(True))
@@ -530,6 +533,24 @@ class Window(QWidget):
         panel = Panel(self, live, help_text)
         panel.exec()
         panel.deleteLater()
+
+    def welcome(self):
+        if not self.preferences.value("academy/seen", False, type=bool):
+            self.academy()
+
+    def academy(self):
+        self.cancel_voice()
+        if self.listener:
+            self.listener.wait()
+        self.speech.stop()
+        self.greeting.stop()
+        self.idle.stop()
+        dialog = Academy(self)
+        QTimer.singleShot(0, dialog.repeat)
+        dialog.exec()
+        dialog.deleteLater()
+        if self.panel.isHidden():
+            self.pose("ready")
 
     def voice_help(self):
         self.show_panel(help_text=HELP + "\n\nКоманды F8\n" + "\n".join(COMMANDS))
@@ -870,4 +891,5 @@ if __name__ == "__main__":
     app = QApplication(sys.argv)
     window = Window()
     window.show()
+    QTimer.singleShot(0, window.welcome)
     sys.exit(app.exec())

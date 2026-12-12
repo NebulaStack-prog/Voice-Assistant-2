@@ -55,6 +55,7 @@ class Listener(QThread):
     listening = Signal()
     caption = Signal(str, bool)
     mode = "command"
+    single_caption = False
     action = None
     message = "Команда не распознана"
 
@@ -85,7 +86,7 @@ class Listener(QThread):
                 self.listening.emit()
                 deadline = monotonic() + 6
                 live = self.mode == "captions"
-                while live or monotonic() < deadline:
+                while (live and not self.single_caption) or monotonic() < deadline:
                     if self.isInterruptionRequested():
                         break
                     try:
@@ -94,7 +95,10 @@ class Listener(QThread):
                         continue
                     if recognizer.AcceptWaveform(chunk):
                         if live:
-                            self.caption.emit(json.loads(recognizer.Result())["text"], True)
+                            text = json.loads(recognizer.Result())["text"]
+                            self.caption.emit(text, True)
+                            if self.single_caption and text:
+                                break
                         else:
                             self.action = command(recognizer.Result(), self.mode)
                             return
