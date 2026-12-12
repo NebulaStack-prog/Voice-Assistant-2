@@ -2,6 +2,7 @@ import re
 import random
 import json
 import operator
+from classroom import python_nodes
 
 NAME = r'[a-zA-Z_]\w*'
 VALUE = rf'(?:-?[0-9]{{1,9}}|{NAME})'
@@ -20,7 +21,7 @@ RULES = [
     (r'print ("(?:[^"\\]|\\.)*")', 'text'),
 ]
 
-def run(source):
+def trace(source, python=False):
     if len(source) > 50000:
         raise ValueError('Превышен размер программы')
     lines = [(i, s.strip()) for i, s in enumerate(source.splitlines(), 1)
@@ -66,7 +67,7 @@ def run(source):
             raise ValueError(f'Не найден {stops[-1]}')
         return nodes, pos, None
 
-    nodes, _, _ = parse()
+    nodes = python_nodes(source) if python else parse()[0]
     env, output = {}, []
     steps = 0
     output_size = 0
@@ -119,25 +120,52 @@ def run(source):
                     emit(str(value(args[0])))
                 elif op == 'text':
                     emit(args[0])
-                elif op == 'repeat':
-                    count = value(args[0])
-                    if count < 0:
+                elif op == 'binary':
+                    target, left, kind, right = args
+                    x, y = value(left), value(right)
+                    if kind in ('divide', 'mod') and y == 0:
+                        raise ValueError('Деление на ноль')
+                    fn = {'add': operator.add, 'subtract': operator.sub, 'multiply': operator.mul,
+                          'divide': operator.floordiv, 'mod': operator.mod}[kind]
+                    store(target, fn(x, y))
+                elif op in ('repeat', 'for'):
+                    count = value(args[-2])
+                    if op == 'repeat' and count < 0:
                         raise ValueError('Отрицательное число повторений')
-                    for _ in range(count):
+                    if count <= 0:
+                        yield i, env.copy(), output, 'Цикл пропущен'
+                    for index in range(count):
                         tick(i)
-                        execute(args[1])
-                elif op == 'if':
-                    execute(args[1] if condition(args[0]) else args[2])
-                elif op == 'while':
-                    while condition(args[0]):
+                        if op == 'for':
+                            store(args[0], index)
+                        yield i, env.copy(), output, f'Повтор {index+1} из {count}'
+                        yield from execute(args[-1])
+                    continue
+                elif op in ('if', 'while'):
+                    while True:
+                        test = condition(args[0])
+                        yield i, env.copy(), output, 'Условие истинно' if test else 'Условие ложно'
+                        if op == 'if':
+                            yield from execute(args[1] if test else args[2])
+                            break
+                        if not test:
+                            break
                         tick(i)
-                        execute(args[1])
+                        yield from execute(args[1])
+                    continue
+                yield i, env.copy(), output, ''
             except ValueError as e:
                 if str(e).startswith('Строка '):
                     raise
                 raise ValueError(f'Строка {i}: {e}') from None
 
-    execute(nodes)
+    yield from execute(nodes)
+
+
+def run(source, python=False):
+    output = []
+    for _, _, output, _ in trace(source, python):
+        pass
     return '\n'.join(output)
 
 
