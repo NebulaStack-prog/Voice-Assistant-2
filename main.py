@@ -1,59 +1,463 @@
+import re
 import sys
-from PySide6.QtCore import Qt, QTimer, QRectF
-from PySide6.QtGui import QPainter, QColor, QKeySequence, QShortcut
-from PySide6.QtWidgets import QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QPlainTextEdit, QCheckBox
-from PySide6.QtTextToSpeech import QTextToSpeech
-from engine import run, Bandit
+from math import sqrt
 
-class Robot(QWidget):
-    def __init__(self):
-        super().__init__(); self.setMinimumHeight(190); self.state='ready'; self.blink=False
-        self.timer=QTimer(self); self.timer.timeout.connect(self.flash); self.timer.start(3500)
-    def flash(self):
-        self.blink=True; self.update(); QTimer.singleShot(150,self.open_eyes)
-    def open_eyes(self): self.blink=False; self.update()
-    def paintEvent(self,event):
-        p=QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing); p.translate(self.width()/2-90,5); p.scale(.75,.75); p.setPen(Qt.PenStyle.NoPen)
-        def rect(x,y,w,h,r,c):
-            p.setBrush(QColor(c)); p.drawRoundedRect(QRectF(x,y,w,h),r,r)
-        for x in (82,127): rect(x,185,31,31,9,'#69717c')
-        for x in (49,167): rect(x,130,24,60,10,'#69717c')
-        rect(77,121,86,80,16,'#9299a4'); rect(103,143,34,8,4,{'ready':'#8ce9e8','ok':'#86efac','error':'#ff8888'}.get(self.state,'#8ce9e8'))
-        rect(38,15,164,112,33,'#9299a4'); rect(49,26,142,90,25,'#10151f')
-        for x in (79,141): rect(x,65 if self.blink else 51,20,5 if self.blink else 38,10,'#d9e5ff')
+from PySide6.QtCore import (
+    QLocale,
+    QPoint,
+    QPointF,
+    QRectF,
+    QSettings,
+    QSize,
+    Qt,
+    QTimer,
+)
+from PySide6.QtGui import (
+    QAction,
+    QColor,
+    QIcon,
+    QKeySequence,
+    QPainter,
+    QPen,
+    QPixmap,
+    QRadialGradient,
+    QShortcut,
+    QTextCursor,
+)
+from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtTextToSpeech import QTextToSpeech
+from PySide6.QtWidgets import (
+    QApplication,
+    QHBoxLayout,
+    QLabel,
+    QMenu,
+    QPlainTextEdit,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from engine import Bandit, run
+from robot import MOODS, Robot
+
+EXAMPLE = """set s to 0
+set i to 1
+repeat 10 times
+    add i to s
+    add 1 to i
+end repeat
+print s"""
+
+ICONS = {
+    "brand": "M2 10v4 M7 6v12 M12 2v20 M17 7v10 M22 10v4",
+    "min": "M5 12h14",
+    "close": "M6 6l12 12 M18 6L6 18",
+    "options": "M3 7h3m6 0h9M3 17h10m6 0h2 M6 7a3 3 0 1 0 6 0a3 3 0 1 0 -6 0 M13 17a3 3 0 1 0 6 0a3 3 0 1 0 -6 0",
+    "code": "M7 6l-6 6 6 6 M17 6l6 6-6 6 M14 3l-4 18",
+    "face": "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M8 10v1 M16 10v1 M8 15q4 4 8 0",
+    "back": "M11 5l-7 7 7 7 M4 12h16",
+    "play": "M6 3l14 9-14 9Z",
+    "sound": "M2 9h4l5-5v16l-5-5H2Z M15 8q4 4 0 8 M18 5q7 7 0 14",
+    "stop": "M5 5h14v14H5Z",
+}
+
+
+def icon(name, color="#d3e2f5"):
+    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+    <path d="{ICONS[name]}" stroke="{color}" stroke-width="2" fill="none"
+    stroke-linecap="round" stroke-linejoin="round"/></svg>'''
+    pix = QPixmap(72, 72)
+    pix.fill(Qt.GlobalColor.transparent)
+    with QPainter(pix) as painter:
+        QSvgRenderer(svg.encode()).render(painter)
+    return QIcon(pix)
+
+
+def button(name, action, symbol=None, primary=False, compact=False):
+    b = QPushButton("" if compact else (" " if symbol else "") + name)
+    b.setAccessibleName(name)
+    b.setToolTip(name)
+    b.setCursor(Qt.CursorShape.PointingHandCursor)
+    b.clicked.connect(action)
+    if symbol:
+        b.setIcon(icon(symbol, "#08232c" if primary else "#d3e2f5"))
+        b.setIconSize(QSize(18, 18))
+    if compact:
+        b.setFixedSize(34, 34)
+        b.setObjectName("tool")
+    if primary:
+        b.setObjectName("primary")
+    return b
+
+
+def side_for(area):
+    return min(
+        area.width(),
+        area.height(),
+        max(400, round(sqrt(area.width() * area.height()) / 2)),
+    )
+
 
 class Window(QWidget):
-    def __init__(self):
-        super().__init__(); self.setWindowTitle('NESTY AI — 0.2 — Language Update'); self.resize(760,780); self.agent=Bandit(); self.pending=None
-        self.speech=QTextToSpeech(self); self.speech.setLocale(__import__('PySide6.QtCore',fromlist=['QLocale']).QLocale('ru_RU'))
-        l=QVBoxLayout(self); self.robot=Robot(); l.addWidget(self.robot); self.status=QLabel('Готов к работе'); l.addWidget(self.status)
-        self.editor=QPlainTextEdit('set s to 0\nset i to 1\nrepeat 10 times\n    add i to s\n    add 1 to i\nend repeat\nprint s'); self.editor.setAccessibleName('Редактор NLang'); self.editor.setTabChangesFocus(True); l.addWidget(QLabel('Код NLang')); l.addWidget(self.editor)
-        self.output=QPlainTextEdit(); self.output.setReadOnly(True); self.output.setAccessibleName('Результат и диагностика'); l.addWidget(QLabel('Результат')); l.addWidget(self.output)
-        self.auto=QCheckBox('Автоматическое озвучивание'); l.addWidget(self.auto); self.learn=QCheckBox('Адаптивные подсказки (RL)'); l.addWidget(self.learn)
-        row=QHBoxLayout(); l.addLayout(row)
-        for label, key, fn in [('Запуск','Ctrl+R',self.execute),('Читать код','Ctrl+L',lambda:self.say(self.editor.toPlainText())),('Читать результат','Ctrl+Shift+L',lambda:self.say(self.output.toPlainText())),('Стоп речи','Ctrl+Shift+S',self.speech.stop)]:
-            b=QPushButton(label+' ('+key+')'); b.clicked.connect(fn); row.addWidget(b); QShortcut(QKeySequence(key),self,activated=fn)
-        row=QHBoxLayout(); l.addLayout(row); self.feedback=[]
-        for label,r in [('Не помогло',-1),('Помогло',1)]:
-            b=QPushButton(label); b.clicked.connect(lambda checked=False,r=r:self.rate(r)); b.setEnabled(False); row.addWidget(b); self.feedback.append(b)
-        self.learn.toggled.connect(lambda _:self.clear_rating()); self.editor.setFocus()
-    def say(self,s):
-        self.speech.stop(); self.speech.say(s)
-    def clear_rating(self):
-        self.pending=None
-        for b in self.feedback: b.setEnabled(False)
-    def rate(self,r):
-        if self.pending is not None and self.learn.isChecked(): self.agent.update(self.pending,r); self.status.setText('Оценка учтена'); self.clear_rating()
-    def execute(self):
-        self.clear_rating()
-        try: result=run(self.editor.toPlainText()); self.robot.state='ok'; self.status.setText('Выполнено'); result=result or 'Нет вывода'
-        except ValueError as e:
-            self.robot.state='error'; self.status.setText('Ошибка'); result=str(e)
-            if self.learn.isChecked():
-                self.pending=self.agent.choose(); result+='\n'+['Проверь указанную строку.','Проверь имена переменных и соответствие команд синтаксису NLang.','Пример: set x to 5; на следующей строке print x.'][self.pending]
-                for b in self.feedback: b.setEnabled(True)
-        self.robot.update(); self.output.setPlainText(result); self.output.setFocus()
-        if self.auto.isChecked(): self.say(result)
+    def __init__(self, preferences=None):
+        super().__init__()
+        self.setWindowTitle("Nesty AI · NLang")
+        self.setWindowIcon(icon("brand", "#67f6ed"))
+        self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        area = self.screen().availableGeometry()
+        side = side_for(area)
+        self.setFixedSize(side, side)
+        self.move(area.center() - self.rect().center())
+        self.preferences = (
+            preferences if preferences is not None else QSettings("NESTIMS", "Nesty")
+        )
+        self.agent = Bandit()
+        self.pending = None
+        self.speech = QTextToSpeech(self)
+        self.speech.setLocale(QLocale("ru_RU"))
+        self.speech.errorOccurred.connect(self.voice_error)
+        self.setStyleSheet("""
+            QWidget {color:#eef5ff; font: 14px "Segoe UI", "DejaVu Sans";}
+            QLabel {background:transparent;}
+            QLabel#brand {font-size:17px; font-weight:700; letter-spacing:2px;}
+            QPushButton {background:#202d41; border:2px solid transparent;
+                         padding:5px 9px; border-radius:12px; font-weight:600;}
+            QPushButton:hover {background:#32435b;}
+            QPushButton#tool {padding:0; background:transparent;}
+            QPushButton#tool:hover {background:#29394d;}
+            QPushButton#primary {background:#74eade; color:#08232c;}
+            QPushButton#primary:hover {background:#9dfbf2;}
+            QPushButton:disabled {color:#97a9c1; background:#182333;}
+            QPushButton:focus, QPushButton#primary:focus, QPlainTextEdit:focus {border:2px solid #ffca60;}
+            QPlainTextEdit {background:#0b111e; border:2px solid #30415b; border-radius:10px;
+                            font:15px "Consolas", "DejaVu Sans Mono"; padding:4px;}
+            QMenu {background:#162135; border:1px solid #354258; padding:5px;}
+            QMenu::item {padding:7px 22px;}
+            QMenu::item:selected {background:#304661;}
+            QScrollBar:vertical {background:#0b111e; width:10px;}
+            QScrollBar::handle:vertical {background:#587086; min-height:16px; border-radius:4px;}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {height:0;}
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {background:transparent;}
+        """)
+        layout = QVBoxLayout(self)
+        margin = max(14, side // 21)
+        layout.setContentsMargins(margin, margin // 2, margin, margin)
+        layout.setSpacing(6)
+        top = QHBoxLayout()
+        layout.addLayout(top)
+        logo = QLabel()
+        logo.setPixmap(self.windowIcon().pixmap(24, 24))
+        top.addWidget(logo)
+        title = QLabel("NESTY")
+        title.setObjectName("brand")
+        top.addWidget(title)
+        top.addStretch()
+        self.options = button("Настройки", self.settings, "options", compact=True)
+        for b in (
+            self.options,
+            button("Свернуть", self.showMinimized, "min", compact=True),
+            button("Закрыть", self.close, "close", compact=True),
+        ):
+            top.addWidget(b)
+        self.robot = Robot()
+        layout.addWidget(self.robot, 1)
+        self.status = QLabel()
+        self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.status)
+        self.caption = QLabel("Выберите эмоцию или откройте редактор NLang")
+        self.caption.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.caption.setStyleSheet("color:#b1c2da; font-size:13px")
+        self.caption.setWordWrap(True)
+        layout.addWidget(self.caption)
+        self.home = QWidget()
+        row = QHBoxLayout(self.home)
+        row.setContentsMargins(0, margin // 2, 0, 0)
+        row.setSpacing(12)
+        self.moods = button("Эмоции", self.choose_mood, "face")
+        self.open_editor = button("Редактор", lambda: self.switch(True), "code", True)
+        for b in (self.moods, self.open_editor):
+            b.setFixedHeight(max(44, side // 12))
+            row.addWidget(b, 1)
+        layout.addWidget(self.home)
+        self.build_editor(layout)
+        self.idle = QTimer(self, singleShot=True, interval=90000)
+        self.idle.timeout.connect(lambda: self.pose("sleep"))
+        self.greeting = QTimer(self, singleShot=True, interval=2200)
+        self.greeting.timeout.connect(lambda: self.pose("ready"))
+        self.switch(False)
+        self.pose("hello")
+        self.greeting.start()
+        for key, fn in [
+            ("Ctrl+R", self.execute),
+            ("Ctrl+L", self.read_code),
+            ("Ctrl+Shift+L", self.read_result),
+            ("Ctrl+Shift+S", self.speech.stop),
+            ("Ctrl+E", lambda: self.switch(self.panel.isHidden())),
+            ("Esc", self.escape),
+            ("F2", self.settings),
+            ("F4", self.go_to_error),
+        ]:
+            QShortcut(QKeySequence(key), self, activated=fn)
 
-if __name__=='__main__':
-    app=QApplication(sys.argv); w=Window(); w.show(); sys.exit(app.exec())
+    def build_editor(self, layout):
+        self.panel = QWidget()
+        layout.addWidget(self.panel, 4)
+        col = QVBoxLayout(self.panel)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(4)
+        row = QHBoxLayout()
+        col.addLayout(row)
+        row.addWidget(
+            button("К Nesty", lambda: self.switch(False), "back", compact=True)
+        )
+        row.addWidget(QLabel("NLang"))
+        row.addStretch()
+        row.addWidget(
+            button("Читать код · Ctrl+L", self.read_code, "sound", compact=True)
+        )
+        row.addWidget(button("Запуск", self.execute, "play", True))
+        self.editor = QPlainTextEdit(EXAMPLE)
+        self.output = QPlainTextEdit()
+        self.output.setReadOnly(True)
+        self.output.setPlaceholderText("Запустите код клавишами Ctrl+R")
+        for field, name in [
+            (self.editor, "Редактор NLang"),
+            (self.output, "Результат и диагностика"),
+        ]:
+            field.setAccessibleName(name)
+            field.setTabChangesFocus(True)
+            field.setMinimumHeight(45)
+        col.addWidget(self.editor, 3)
+        row = QHBoxLayout()
+        col.addLayout(row)
+        row.addWidget(QLabel("Результат"))
+        self.jump = button("К ошибке", self.go_to_error)
+        self.jump.hide()
+        row.addWidget(self.jump)
+        row.addStretch()
+        row.addWidget(
+            button(
+                "Читать результат · Ctrl+Shift+L",
+                self.read_result,
+                "sound",
+                compact=True,
+            )
+        )
+        row.addWidget(
+            button(
+                "Остановить речь · Ctrl+Shift+S", self.speech.stop, "stop", compact=True
+            )
+        )
+        col.addWidget(self.output, 2)
+        row = QHBoxLayout()
+        col.addLayout(row)
+        self.feedback = []
+        for label, reward in (("Не помогло", -1), ("Помогло", 1)):
+            b = button(label, lambda checked=False, r=reward: self.rate(r))
+            row.addWidget(b)
+            self.feedback.append(b)
+        self.clear_rating()
+        self.preferences_menu = QMenu(self)
+        self.auto = self.option("speech", "Озвучивать результат")
+        self.learn = self.option("learn", "Адаптивные подсказки")
+        self.learn.toggled.connect(self.clear_rating)
+        self.motion = self.option("motion", "Анимация", True)
+        self.motion.toggled.connect(self.robot.animate)
+        self.robot.animate(self.motion.isChecked())
+        self.editor.textChanged.connect(self.edited)
+        self.error_line = None
+
+    def option(self, key, title, default=False):
+        action = QAction(title, self.preferences_menu)
+        action.setCheckable(True)
+        action.setChecked(self.preferences.value(key, default, type=bool))
+        action.toggled.connect(lambda value: self.preferences.setValue(key, value))
+        self.preferences_menu.addAction(action)
+        return action
+
+    def settings(self):
+        self.preferences_menu.exec(
+            self.options.mapToGlobal(self.options.rect().bottomLeft())
+        )
+
+    def go_to_error(self):
+        if self.error_line is None:
+            return
+        if self.panel.isHidden():
+            self.switch(True)
+        block = self.editor.document().findBlockByNumber(self.error_line - 1)
+        cursor = QTextCursor(block)
+        cursor.select(QTextCursor.SelectionType.LineUnderCursor)
+        self.editor.setTextCursor(cursor)
+        self.editor.centerCursor()
+        self.editor.setFocus()
+
+    def choose_mood(self):
+        menu = QMenu(self)
+        for state, name in zip(
+            MOODS,
+            (
+                "Обычный",
+                "Радость",
+                "Размышление",
+                "Интерес",
+                "Приветствие",
+                "Сон",
+                "Ошибка",
+            ),
+        ):
+            action = menu.addAction(name)
+            action.setCheckable(True)
+            action.setChecked(state == self.robot.state)
+            action.triggered.connect(lambda checked=False, s=state: self.pose(s))
+        menu.exec(
+            self.moods.mapToGlobal(self.moods.rect().topLeft())
+            - QPoint(0, menu.sizeHint().height())
+        )
+        menu.deleteLater()
+
+    def switch(self, editing):
+        self.panel.setVisible(editing)
+        self.home.setVisible(not editing)
+        self.caption.setVisible(not editing)
+        size = 16 if editing else min(34, self.width() // 17)
+        self.status.setStyleSheet(f"font-size:{size}px; font-weight:600")
+        self.pose(
+            "curious" if editing else "ready", "Редактирование" if editing else None
+        )
+        (self.editor if editing else self.open_editor).setFocus()
+        self.update()
+
+    def escape(self):
+        if not self.panel.isHidden():
+            self.switch(False)
+        else:
+            self.pose("ready")
+
+    def pose(self, state, text=None):
+        self.greeting.stop()
+        self.idle.stop()
+        if self.panel.isHidden() and state != "sleep":
+            self.idle.start()
+        self.robot.pose(state)
+        self.status.setText(text or MOODS[state])
+
+    def edited(self):
+        self.error_line = None
+        self.jump.hide()
+        self.clear_rating()
+        self.pose("curious", "Редактирование")
+
+    def voice_error(self, *args):
+        self.pose("error", "Озвучивание недоступно")
+
+    def say(self, text):
+        if self.speech.state() == QTextToSpeech.State.Error:
+            self.voice_error()
+            return
+        self.speech.stop()
+        self.speech.say(text)
+
+    def read_code(self):
+        self.say(self.editor.toPlainText() or "Редактор пуст")
+
+    def read_result(self):
+        self.say(self.output.toPlainText() or "Нет результата")
+
+    def clear_rating(self):
+        self.pending = None
+        for b in self.feedback:
+            b.hide()
+
+    def rate(self, reward):
+        if self.pending is not None and self.learn.isChecked():
+            self.agent.update(self.pending, reward)
+            self.pose("happy", "Оценка учтена")
+            self.clear_rating()
+            self.editor.setFocus()
+
+    def execute(self):
+        if self.panel.isHidden():
+            self.switch(True)
+        self.clear_rating()
+        self.error_line = None
+        self.jump.hide()
+        self.pose("thinking")
+        self.robot.repaint()
+        try:
+            result = run(self.editor.toPlainText()) or "Нет вывода"
+            self.pose("happy", "Выполнено")
+        except ValueError as exc:
+            self.pose("error")
+            result = str(exc)
+            match = re.match(r"Строка (\d+):", result)
+            if match:
+                self.error_line = int(match[1])
+                self.jump.setText(f"Строка {self.error_line} · F4")
+                self.jump.show()
+            if self.learn.isChecked():
+                self.pending = self.agent.choose()
+                result += (
+                    "\n"
+                    + [
+                        "Проверь указанную строку.",
+                        "Проверь имена переменных и синтаксис NLang.",
+                        "Пример присваивания и вывода:\nset x to 5\nprint x",
+                    ][self.pending]
+                )
+                for b in self.feedback:
+                    b.show()
+        self.output.setPlainText(result)
+        self.output.setFocus()
+        if self.auto.isChecked():
+            self.say(result)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            if self.robot.state == "sleep":
+                self.pose("ready")
+            self.windowHandle().startSystemMove()
+
+    def paintEvent(self, event):
+        with QPainter(self) as p:
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            side = self.width()
+            bg = QRadialGradient(side * 0.5, side * 0.4, side * 0.56)
+            bg.setColorAt(0, QColor("#203f54"))
+            bg.setColorAt(0.62, QColor("#142237"))
+            bg.setColorAt(1, QColor("#0e1625"))
+            p.setBrush(bg)
+            p.setPen(QPen(QColor("#34455c"), 1))
+            p.drawRoundedRect(
+                QRectF(0.5, 0.5, side - 1, side - 1), side * 0.055, side * 0.055
+            )
+            if self.panel.isHidden():
+                for x, y, r in [
+                    (0.22, 0.25, 3),
+                    (0.77, 0.51, 4),
+                    (0.16, 0.48, 1),
+                    (0.82, 0.31, 1),
+                    (0.79, 0.19, 1),
+                    (0.29, 0.57, 1),
+                    (0.87, 0.43, 1),
+                    (0.14, 0.37, 1),
+                ]:
+                    p.setPen(
+                        QPen(
+                            QColor("#72b3c2"),
+                            1.6,
+                            Qt.PenStyle.SolidLine,
+                            Qt.PenCapStyle.RoundCap,
+                        )
+                    )
+                    x, y = x * side, y * side
+                    p.drawLine(QPointF(x - r, y), QPointF(x + r, y))
+                    p.drawLine(QPointF(x, y - r), QPointF(x, y + r))
+
+
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    window = Window()
+    window.show()
+    sys.exit(app.exec())
