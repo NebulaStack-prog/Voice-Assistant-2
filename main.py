@@ -1,8 +1,13 @@
 import re
 import sys
+from pathlib import Path
 from math import sqrt
 
 from PySide6.QtCore import (
+    QObject,
+    QEvent,
+    QIODevice,
+    QSaveFile,
     QLocale,
     QPoint,
     QPointF,
@@ -28,6 +33,9 @@ from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtTextToSpeech import QTextToSpeech
 from PySide6.QtWidgets import (
     QApplication,
+    QFileDialog,
+    QInputDialog,
+    QMessageBox,
     QHBoxLayout,
     QLabel,
     QMenu,
@@ -37,18 +45,61 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from engine import Bandit, run
+from engine import Bandit, run, trace, spoken_code
+from reading import Panel
+from academy import Academy
+
+HELP = """Nesty · Справка
+Ctrl+H – обучение. F2 – настройки и инструменты. Ctrl+E – редактор.
+Ctrl+N – пустой NLang. Ctrl+Shift+N – пример Python.
+Ctrl+O – открыть. Ctrl+S – сохранить. F12 – копия.
+Ctrl+R – запуск. F7 – один шаг. Shift+F7 – сброс.
+Ctrl+G – к строке. F4 – к ошибке. F6 – прочитать строку.
+Ctrl+L – прочитать текст. Ctrl+Shift+L – результат.
+Ctrl+Shift+S – остановить озвучивание.
+Ctrl+D – документы. Ctrl+M – субтитры, затем F8 для начала и остановки.
+
+F8 – команда, F9 – диктовка строки NLang.
+После сигнала говорите до 6 секунд. Esc отменяет.
+Примеры для F9
+Создай переменную икс со значением пять
+Прибавь один к икс
+Вычти один из переменной икс
+Умножь переменную икс на два
+Повтори пять раз
+Конец цикла
+Выведи икс
+Покажи значение переменной икс
+Икс равно двадцать пять
+Икс плюс два
+Если икс больше или равно десяти
+Иначе
+Конец условия
+Пока икс больше нуля
+Конец пока
+Имена – икс, игрек, зет, сумма. Числа от нуля до ста.
+NLang: set x to 10, x += 2, x = x * 3, print x + 1.
+Сравнения: >, <, >=, <=, ==, !=. Деление / и // целочисленное.
+F8 понимает варианты команд, например «Выполни код» и «Озвучь вывод».
+Запуск, создание и сброс голосом требуют Enter.
+Enter вставляет строку, Esc отменяет. Ctrl+Z отменяет вставку.
+
+Учебный Python поддерживает присваивания, целые числа, одну операцию в выражении, print, if, while и for i in range(n). Импорты и произвольные функции недоступны.
+При ошибке микрофона проверьте устройство по умолчанию и разрешения Windows. Для исходников установите модель через python prepare_voice.py.
+"""
+from voice import COMMANDS, Listener
 from robot import MOODS, Robot
 
 EXAMPLE = """set s to 0
 set i to 1
 repeat 10 times
-    add i to s
-    add 1 to i
+    s += i
+    i += 1
 end repeat
 print s"""
 
 ICONS = {
+    "mic": "M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0Z M5 11v1a7 7 0 0 0 14 0v-1 M12 19v3 M9 22h6",
     "brand": "M2 10v4 M7 6v12 M12 2v20 M17 7v10 M22 10v4",
     "min": "M5 12h14",
     "close": "M6 6l12 12 M18 6L6 18",
@@ -98,9 +149,37 @@ def side_for(area):
     )
 
 
+class FocusIndicator(QObject):
+    """Keep keyboard focus functional while hiding the ring after pointer input."""
+    keyboard = True
+
+    def mark(self, widget):
+        if isinstance(widget, QWidget) and widget.property("keyboardFocus") != self.keyboard:
+            widget.setProperty("keyboardFocus", self.keyboard)
+            widget.style().unpolish(widget)
+            widget.style().polish(widget)
+            widget.update()
+
+    def eventFilter(self, widget, event):
+        kind = event.type()
+        if kind in (QEvent.Type.MouseButtonPress, QEvent.Type.KeyPress, QEvent.Type.Shortcut):
+            self.keyboard = kind != QEvent.Type.MouseButtonPress
+            self.mark(QApplication.focusWidget())
+        elif kind == QEvent.Type.FocusIn:
+            self.mark(widget)
+        return False
+
+
 class Window(QWidget):
     def __init__(self, preferences=None):
         super().__init__()
+        app = QApplication.instance()
+        if not hasattr(app, "focus_indicator"):
+            app.focus_indicator = FocusIndicator(app)
+            app.installEventFilter(app.focus_indicator)
+        self.python_mode = False
+        self.debugger = None
+        self.listener = None
         self.setWindowTitle("Nesty AI · NLang")
         self.setWindowIcon(icon("brand", "#67f6ed"))
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
@@ -129,9 +208,10 @@ class Window(QWidget):
             QPushButton#primary {background:#74eade; color:#08232c;}
             QPushButton#primary:hover {background:#9dfbf2;}
             QPushButton:disabled {color:#97a9c1; background:#182333;}
-            QPushButton:focus, QPushButton#primary:focus, QPlainTextEdit:focus {border:2px solid #ffca60;}
+            QPushButton[keyboardFocus=true]:focus, QPushButton#primary[keyboardFocus=true]:focus, QPlainTextEdit[keyboardFocus=true]:focus {border:2px solid #ffca60;}
             QPlainTextEdit {background:#0b111e; border:2px solid #30415b; border-radius:10px;
                             font:15px "Consolas", "DejaVu Sans Mono"; padding:4px;}
+            QInputDialog, QMessageBox {background:#162135;}
             QMenu {background:#162135; border:1px solid #354258; padding:5px;}
             QMenu::item {padding:7px 22px;}
             QMenu::item:selected {background:#304661;}
@@ -151,6 +231,10 @@ class Window(QWidget):
         title.setObjectName("brand")
         top.addWidget(title)
         top.addStretch()
+        self.mic = button("Голосовая команда", self.toggle_voice, "mic", compact=True)
+        self.mic.setAccessibleName("Голосовая команда, F8")
+        self.mic.setToolTip("Голосовая команда · F8. Справка · F1")
+        top.addWidget(self.mic)
         self.options = button("Настройки", self.settings, "options", compact=True)
         for b in (
             self.options,
@@ -163,7 +247,7 @@ class Window(QWidget):
         self.status = QLabel()
         self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.status)
-        self.caption = QLabel("Выберите эмоцию или откройте редактор NLang")
+        self.caption = QLabel("F8 · Голосовая команда     F1 · Справка")
         self.caption.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.caption.setStyleSheet("color:#b1c2da; font-size:13px")
         self.caption.setWordWrap(True)
@@ -191,6 +275,14 @@ class Window(QWidget):
             ("Ctrl+Shift+S", self.speech.stop),
             ("Ctrl+E", lambda: self.switch(self.panel.isHidden())),
             ("Esc", self.escape),
+            ("F1", self.voice_help),
+            ("Ctrl+H", self.academy),
+            ("F8", self.toggle_voice),
+            ("F9", self.dictate),
+            ("Ctrl+D", self.show_panel),
+            ("Ctrl+M", lambda: self.show_panel(True)),
+            ("F7", self.step),
+            ("Shift+F7", self.reset_debug),
             ("F2", self.settings),
             ("F4", self.go_to_error),
         ]:
@@ -207,7 +299,27 @@ class Window(QWidget):
         row.addWidget(
             button("К Nesty", lambda: self.switch(False), "back", compact=True)
         )
-        row.addWidget(QLabel("NLang"))
+        self.path = None
+        self.file_button = QPushButton("Файл")
+        menu = QMenu(self.file_button)
+        for label, key, fn in [
+            ("Создать NLang", "Ctrl+N", self.new_file),
+            ("Пример Python", "Ctrl+Shift+N", self.new_python),
+            ("Открыть…", "Ctrl+O", self.open_file),
+            ("Сохранить", "Ctrl+S", self.save_file),
+            ("Сохранить как…", "F12", lambda: self.save_file(True)),
+            ("К строке…", "Ctrl+G", self.go_to_line),
+            ("Прочитать строку", "F6", self.read_line),
+        ]:
+            action = menu.addAction(label + "\t" + key)
+            action.triggered.connect(fn)
+            QShortcut(QKeySequence(key), self, activated=fn)
+        menu.addSeparator()
+        menu.addAction("Диктовка · F9", self.dictate)
+        menu.addAction("Шаг · F7", self.step)
+        menu.addAction("Сбросить отладку · Shift+F7", self.reset_debug)
+        self.file_button.setMenu(menu)
+        row.addWidget(self.file_button)
         row.addStretch()
         row.addWidget(
             button("Читать код · Ctrl+L", self.read_code, "sound", compact=True)
@@ -257,14 +369,139 @@ class Window(QWidget):
             self.feedback.append(b)
         self.clear_rating()
         self.preferences_menu = QMenu(self)
+        self.preferences_menu.addAction("Обучение · Ctrl+H", self.academy)
+        self.preferences_menu.addAction("Голосовые команды · F1", self.voice_help)
+        self.preferences_menu.addAction("Документы · Ctrl+D", lambda: self.show_panel())
+        self.preferences_menu.addAction("Субтитры · Ctrl+M", lambda: self.show_panel(True))
+        self.large = self.option("large", "Крупный код и вывод")
+        self.contrast = self.option("contrast", "Контрастный редактор")
+        self.slow = self.option("slow", "Замедлить чтение")
+        for option in (self.large, self.contrast, self.slow):
+            option.toggled.connect(self.apply_access)
+        self.apply_access()
         self.auto = self.option("speech", "Озвучивать результат")
         self.learn = self.option("learn", "Адаптивные подсказки")
         self.learn.toggled.connect(self.clear_rating)
         self.motion = self.option("motion", "Анимация", True)
         self.motion.toggled.connect(self.robot.animate)
         self.robot.animate(self.motion.isChecked())
+        self.editor.document().modificationChanged.connect(self.update_title)
+        self.update_title()
         self.editor.textChanged.connect(self.edited)
         self.error_line = None
+
+    def update_title(self):
+        name = self.path.name if self.path else "Без имени"
+        dirty = self.editor.document().isModified()
+        lang = "Python" if self.python_mode else "NLang"
+        self.setWindowTitle(f"{name}{' *' if dirty else ''} – Nesty AI · {lang}")
+        self.file_button.setText(("Py" if self.python_mode else "Файл") + (" *" if dirty else ""))
+        description = name + (", есть изменения" if dirty else "")
+        self.file_button.setToolTip(description)
+        self.file_button.setAccessibleName("Файл, " + description)
+        self.editor.setAccessibleDescription(lang + ", " + description)
+
+    def confirm_changes(self):
+        if not self.editor.document().isModified():
+            return True
+        box = QMessageBox(self)
+        box.setWindowTitle("Несохранённые изменения")
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText("Сохранить изменения в программе «" +
+                    (self.path.name if self.path else "Без имени") + "»?")
+        role = QMessageBox.ButtonRole
+        save = box.addButton("Сохранить", role.AcceptRole)
+        discard = box.addButton("Не сохранять", role.DestructiveRole)
+        cancel = box.addButton("Отмена", role.RejectRole)
+        box.setDefaultButton(save)
+        box.setEscapeButton(cancel)
+        box.exec()
+        return box.clickedButton() is discard or (box.clickedButton() is save and self.save_file())
+
+    def closeEvent(self, event):
+        self.cancel_voice()
+        if self.listener is not None:
+            self.listener.wait()
+        if self.confirm_changes():
+            self.speech.stop()
+            event.accept()
+        else:
+            event.ignore()
+
+    def load_program(self, path, source, python=False):
+        self.set_python(python)
+        self.speech.stop()
+        self.path = path
+        self.editor.setPlainText(source)
+        self.output.clear()
+        self.update_title()
+        self.switch(True)
+
+    def new_file(self):
+        if self.confirm_changes():
+            self.load_program(None, "")
+
+    def open_file(self):
+        filename, _ = QFileDialog.getOpenFileName(
+            self, "Открыть программу", str(self.path or ""), "Программы (*.nlang *.py *.txt)"
+        )
+        if not filename or not self.confirm_changes():
+            return
+        path = Path(filename)
+        try:
+            with path.open("r", encoding="utf-8-sig") as stream:
+                source = stream.read(50001)
+            if len(source) > 50000 or "\x00" in source:
+                raise ValueError("Нужен текстовый файл до 50 000 символов.")
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "Не удалось открыть файл", f"Ожидается текст UTF-8.\n{error}")
+            return
+        self.load_program(path, source, path.suffix.lower() == ".py")
+
+    def save_file(self, save_as=False):
+        path = self.path
+        if save_as or path is None:
+            filename, _ = QFileDialog.getSaveFileName(
+                self, "Сохранить программу", str(path or ("Программа.py" if self.python_mode else "Программа.nlang")),
+                "Python (*.py)" if self.python_mode else "NLang (*.nlang)"
+            )
+            if not filename:
+                return False
+            path = Path(filename)
+        source = self.editor.toPlainText()
+        if len(source) > 50000 or "\x00" in source:
+            QMessageBox.warning(self, "Не удалось сохранить файл",
+                                "Допускается до 50 000 символов без нулевого символа.")
+            return False
+        data = source.encode("utf-8")
+        target = QSaveFile(str(path))
+        if (not target.open(QIODevice.OpenModeFlag.WriteOnly)
+                or target.write(data) != len(data) or not target.commit()):
+            QMessageBox.warning(self, "Не удалось сохранить файл", target.errorString())
+            return False
+        self.path = path
+        self.editor.document().setModified(False)
+        self.update_title()
+        self.pose("happy", "Сохранено")
+        return True
+
+    def go_to_line(self):
+        self.switch(True)
+        number, ok = QInputDialog.getInt(self, "К строке", "Номер строки",
+                                         self.editor.textCursor().blockNumber() + 1,
+                                         1, self.editor.blockCount())
+        if ok:
+            self.editor.setTextCursor(QTextCursor(self.editor.document().findBlockByNumber(number - 1)))
+            self.editor.centerCursor()
+            self.editor.setFocus()
+            if self.auto.isChecked():
+                self.read_line()
+
+    def read_line(self):
+        if self.panel.isHidden():
+            self.switch(True)
+        block = self.editor.textCursor().block()
+        self.say(f"Строка {block.blockNumber() + 1}. {spoken_code(block.text().strip()) or 'Пустая строка'}")
 
     def option(self, key, title, default=False):
         action = QAction(title, self.preferences_menu)
@@ -327,7 +564,263 @@ class Window(QWidget):
         (self.editor if editing else self.open_editor).setFocus()
         self.update()
 
+    def show_panel(self, live=False, help_text=None):
+        self.cancel_voice()
+        self.speech.stop()
+        panel = Panel(self, live, help_text)
+        panel.exec()
+        panel.deleteLater()
+
+    def welcome(self):
+        if not self.preferences.value("academy/seen", False, type=bool):
+            self.academy()
+
+    def academy(self):
+        self.cancel_voice()
+        if self.listener:
+            self.listener.wait()
+        self.speech.stop()
+        self.greeting.stop()
+        self.idle.stop()
+        dialog = Academy(self)
+        QTimer.singleShot(0, dialog.repeat)
+        dialog.exec()
+        dialog.deleteLater()
+        if self.panel.isHidden():
+            self.pose("ready")
+
+    def voice_help(self):
+        self.show_panel(help_text=HELP + "\n\nКоманды F8\n" + "\n".join(COMMANDS))
+
+    def apply_access(self):
+        size = 21 if self.large.isChecked() else 15
+        colors = "color:white; background:black; border:2px solid white;" if self.contrast.isChecked() else ""
+        for field in (self.editor, self.output):
+            field.setStyleSheet(f"QPlainTextEdit {{font-size:{size}px; {colors}}}"
+                                "QPlainTextEdit[keyboardFocus=true]:focus {border:2px solid #ffca60;}")
+        self.speech.setRate(-0.3 if self.slow.isChecked() else 0)
+
+    def set_python(self, enabled):
+        self.python_mode = enabled
+        self.editor.setAccessibleName("Редактор Python" if enabled else "Редактор NLang")
+        self.debugger = None
+        self.update_title()
+
+    def new_python(self):
+        if self.confirm_changes():
+            self.load_program(None, "s = 0\nfor i in range(10):\n    s += i\nprint(s)", True)
+
+    def dictate(self):
+        if self.python_mode:
+            self.pose("error", "Диктовка только NLang")
+            return
+        self.switch(True)
+        self.toggle_voice("dictate")
+
+    def confirm_line(self, line):
+        self.switch(True)
+        box = QMessageBox(self)
+        box.setWindowTitle("Диктовка NLang")
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText("Вставить после текущей строки?\n" + line)
+        role = QMessageBox.ButtonRole
+        yes = box.addButton("Вставить", role.AcceptRole)
+        cancel = box.addButton("Отмена", role.RejectRole)
+        box.setDefaultButton(yes)
+        box.setEscapeButton(cancel)
+        repeat = QShortcut(QKeySequence("F6"), box, activated=lambda: self.say(spoken_code(line)))
+        hint = "F6 – прочитать строку. Enter – вставить. Esc – отменить."
+        if re.search(r" [+-]=? ", line):
+            def flip():
+                nonlocal line
+                line = re.sub(r"(?<= )[+-](?==? )", lambda m: "-" if m[0] == "+" else "+", line, count=1)
+                box.setText("Вставить после текущей строки?\n" + line)
+                self.say(spoken_code(line))
+
+            QShortcut(QKeySequence("F3"), box, activated=flip)
+            hint = "F3 – поменять плюс и минус. " + hint
+        box.setInformativeText(hint)
+        if self.auto.isChecked():
+            self.say(spoken_code(line))
+        box.exec()
+        if box.clickedButton() is not yes:
+            return
+        cursor = self.editor.textCursor()
+        cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock)
+        cursor.insertText(("\n" if cursor.block().text() else "") + line)
+        self.editor.setTextCursor(cursor)
+        self.editor.setFocus()
+
+    def reset_debug(self):
+        self.switch(True)
+        self.edited()
+        self.pose("ready", "Отладка сброшена")
+
+    def step(self):
+        if self.panel.isHidden():
+            self.switch(True)
+        source = self.editor.toPlainText()
+        if self.debugger is None:
+            self.clear_rating()
+            self.jump.hide()
+            self.error_line = None
+            self.result_title.show()
+            self.output.clear()
+            self.debugger = trace(source, self.python_mode)
+        try:
+            number, variables, output, detail = next(self.debugger)
+        except StopIteration:
+            self.debugger = None
+            self.pose("happy", "Выполнено")
+            if self.auto.isChecked():
+                self.say("Программа завершена")
+            return
+        except ValueError as exc:
+            self.debugger = None
+            self.report_error(str(exc))
+            return
+        block = self.editor.document().findBlockByNumber(number - 1)
+        cursor = QTextCursor(block)
+        cursor.select(QTextCursor.SelectionType.LineUnderCursor)
+        self.editor.setTextCursor(cursor)
+        self.editor.centerCursor()
+        self.editor.setFocus()
+        values = ", ".join(f"{key} = {value}" for key, value in variables.items())
+        parts = [f"Строка {number}. {block.text().strip()}", detail, values]
+        if output:
+            parts.append("Вывод: " + "\n".join(output))
+        self.output.setPlainText("\n".join(part for part in parts if part))
+        self.pose("curious", f"Шаг · строка {number}")
+        if self.auto.isChecked():
+            self.say(spoken_code(". ".join(part for part in parts[:3] if part)) +
+                     (". Вывод " + output[-1] if output and block.text().strip().startswith("print") else ""))
+
+    def report_error(self, result):
+        self.pose("error")
+        match = re.match(r"Строка (\d+):", result)
+        if match:
+            self.error_line = int(match[1])
+            self.jump.setText(f"Строка {self.error_line} · F4")
+            self.result_title.hide()
+            self.jump.show()
+        if self.learn.isChecked():
+            self.pending = self.agent.choose()
+            result += "\n" + [
+                "Проверь указанную строку.",
+                "Проверь имена переменных и синтаксис.",
+                "Пример: x = 5, затем print(x)." if self.python_mode else "Пример: set x to 5, затем print x.",
+            ][self.pending]
+            for b in self.feedback:
+                b.show()
+        self.output.setPlainText(result)
+        self.output.setFocus()
+        if self.auto.isChecked():
+            self.say(result)
+
+    def toggle_voice(self, mode="command"):
+        if self.listener is not None:
+            self.cancel_voice()
+            return
+        self.speech.stop()
+        self.voice_cancelled = False
+        self.listener = Listener(self)
+        self.listener.mode = "dictate" if mode == "dictate" else "command"
+        self.listener.listening.connect(self.voice_ready)
+        self.listener.finished.connect(self.voice_finished)
+        self.mic.setIcon(icon("stop", "#ffba75"))
+        self.mic.setToolTip("Отменить · F8 или Esc")
+        self.mic.setAccessibleName("Отменить прослушивание, F8")
+        self.pose("thinking", "Подготовка…")
+        self.listener.start()
+
+    def voice_ready(self):
+        if self.listener is not None and not self.voice_cancelled:
+            self.pose("curious", "Слушаю…")
+            QApplication.beep()
+
+    def cancel_voice(self):
+        if self.listener is not None:
+            self.voice_cancelled = True
+            self.listener.requestInterruption()
+            self.pose("ready", "Отменено")
+
+    def voice_finished(self):
+        worker = self.listener
+        self.listener = None
+        worker.deleteLater()
+        self.mic.setIcon(icon("mic"))
+        self.mic.setToolTip("Голосовая команда · F8. Справка · F1")
+        self.mic.setAccessibleName("Голосовая команда, F8")
+        if not self.voice_cancelled and self.isActiveWindow():
+            self.pose("ready", "Готово")
+            if worker.action and worker.mode == "dictate":
+                self.confirm_line(worker.action)
+            elif worker.action:
+                if worker.action in ("run", "new", "reset") and worker.heard:
+                    if not self.confirm_action(worker.action, worker.heard):
+                        return
+                self.voice_action(worker.action)
+            else:
+                self.pose("error", worker.message)
+                if self.auto.isChecked():
+                    self.say(worker.message)
+
+    def confirm_action(self, action, phrase):
+        question = {"run": "Запустить программу?", "new": "Создать новую программу?",
+                    "reset": "Сбросить отладку?"}[action]
+        box = QMessageBox(self)
+        box.setWindowTitle("Голосовая команда")
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText(f"Вы сказали «{phrase}». {question}")
+        role = QMessageBox.ButtonRole
+        yes = box.addButton("Да", role.AcceptRole)
+        cancel = box.addButton("Отмена", role.RejectRole)
+        box.setDefaultButton(yes)
+        box.setEscapeButton(cancel)
+        if self.auto.isChecked():
+            self.say(question + " Энтер для подтверждения. Эскейп для отмены.")
+        box.exec()
+        return box.clickedButton() is yes
+
+    def voice_action(self, action):
+        if action in ("next", "previous"):
+            if self.panel.isHidden():
+                self.switch(True)
+            cursor = self.editor.textCursor()
+            op = QTextCursor.MoveOperation
+            if cursor.movePosition(op.NextBlock if action == "next" else op.PreviousBlock):
+                self.editor.setTextCursor(cursor)
+                self.editor.setFocus()
+                self.read_line()
+            else:
+                self.say("Конец программы" if action == "next" else "Начало программы")
+            return
+        if action == "error" and self.error_line is None:
+            self.pose("ready", "Нет строки ошибки")
+            self.say("Нет строки ошибки")
+            return
+        {
+            "step": self.step,
+            "reset": self.reset_debug,
+            "new": self.new_file,
+            "editor": lambda: self.switch(True),
+            "home": lambda: self.switch(False),
+            "run": self.execute,
+            "code": self.read_code,
+            "line": self.read_line,
+            "result": self.read_result,
+            "error": self.go_to_error,
+        }[action]()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.ActivationChange and not self.isActiveWindow():
+            self.cancel_voice()
+
     def escape(self):
+        if self.listener is not None:
+            self.cancel_voice()
+            return
         if not self.panel.isHidden():
             self.switch(False)
         else:
@@ -342,6 +835,8 @@ class Window(QWidget):
         self.status.setText(text or MOODS[state])
 
     def edited(self):
+        self.debugger = None
+        self.output.clear()
         self.error_line = None
         self.jump.hide()
         self.result_title.show()
@@ -359,7 +854,7 @@ class Window(QWidget):
         self.speech.say(text)
 
     def read_code(self):
-        self.say(self.editor.toPlainText() or "Редактор пуст")
+        self.say(spoken_code(self.editor.toPlainText()) or "Редактор пуст")
 
     def read_result(self):
         self.say(self.output.toPlainText() or "Нет результата")
@@ -377,38 +872,22 @@ class Window(QWidget):
             self.editor.setFocus()
 
     def execute(self):
+        self.debugger = None
         if self.panel.isHidden():
             self.switch(True)
         self.clear_rating()
+        self.output.clear()
         self.error_line = None
         self.jump.hide()
         self.result_title.show()
         self.pose("thinking")
         self.robot.repaint()
         try:
-            result = run(self.editor.toPlainText()) or "Нет вывода"
+            result = run(self.editor.toPlainText(), self.python_mode) or "Нет вывода"
             self.pose("happy", "Выполнено")
         except ValueError as exc:
-            self.pose("error")
-            result = str(exc)
-            match = re.match(r"Строка (\d+):", result)
-            if match:
-                self.error_line = int(match[1])
-                self.jump.setText(f"Строка {self.error_line} · F4")
-                self.result_title.hide()
-                self.jump.show()
-            if self.learn.isChecked():
-                self.pending = self.agent.choose()
-                result += (
-                    "\n"
-                    + [
-                        "Проверь указанную строку.",
-                        "Проверь имена переменных и синтаксис NLang.",
-                        "Пример присваивания и вывода:\nset x to 5\nprint x",
-                    ][self.pending]
-                )
-                for b in self.feedback:
-                    b.show()
+            self.report_error(str(exc))
+            return
         self.output.setPlainText(result)
         self.output.setFocus()
         if self.auto.isChecked():
@@ -467,7 +946,18 @@ class Window(QWidget):
 
 
 if __name__ == "__main__":
+    if "--check-voice" in sys.argv:
+        import sounddevice
+        from voice import decoder
+        import pypdf
+        import defusedxml.ElementTree
+        for mode in ("command", "dictate", "captions"):
+            decoder(16000, mode)
+        if run("x = 5\nprint(x)", True) != "5":
+            sys.exit(1)
+        sys.exit(0)
     app = QApplication(sys.argv)
     window = Window()
     window.show()
+    QTimer.singleShot(0, window.welcome)
     sys.exit(app.exec())

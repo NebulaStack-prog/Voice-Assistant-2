@@ -28,7 +28,21 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt pyinstaller
-      - run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name NESTY --collect-submodules PySide6.QtTextToSpeech main.py
+      - run: python prepare_voice.py
+      - name: Load Vosk from a Cyrillic Windows profile path
+        run: |
+          $project = "test-profile/я/Voice-Assistant-2"
+          New-Item -ItemType Directory -Force -Path $project | Out-Null
+          Copy-Item voice.py,dictation.py,intents.py,vosk-model-small-ru-0.22 -Destination $project -Recurse
+          Push-Location $project
+          python -c "from voice import model; model(); print('Model OK')"
+          Pop-Location
+      - run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name NESTY --collect-submodules PySide6.QtTextToSpeech --collect-all vosk --collect-all _sounddevice_data --hidden-import _cffi_backend --add-data "vosk-model-small-ru-0.22:vosk-model-small-ru-0.22" --add-data "VOSK-LICENSE.txt:." main.py
+      - name: Check packaged audio libraries and Russian model
+        timeout-minutes: 3
+        run: |
+          $p = Start-Process -FilePath ./dist/NESTY.exe -ArgumentList '--check-voice' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Voice check failed" }
       - uses: actions/upload-artifact@v4
         with:
           name: NESTY-Windows
