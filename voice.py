@@ -1,5 +1,6 @@
 """One local, bounded Russian command per explicit request."""
 import json
+import os
 from functools import lru_cache
 from pathlib import Path
 from queue import Empty, Full, Queue
@@ -25,11 +26,29 @@ COMMANDS = {
 }
 
 
+def model_path(root):
+    # Avoid passing Cyrillic Windows user names through Vosk's narrow path API.
+    for folder in (root, root / root.name):
+        if all((folder / item).is_file() for item in ("am/final.mdl", "conf/model.conf")):
+            break
+    else:
+        raise FileNotFoundError(f"Проверьте распаковку модели: {root / 'am/final.mdl'} и conf/model.conf")
+    if not str(folder).isascii():
+        try:
+            relative = os.path.relpath(folder, Path.cwd())
+        except ValueError:  # Working directory on another drive
+            pass
+        else:
+            if relative.isascii():
+                return relative
+    return str(folder)
+
+
 @lru_cache(maxsize=1)
 def model():
     import vosk
     vosk.SetLogLevel(-1)
-    return vosk.Model(str(MODEL_DIR))
+    return vosk.Model(model_path(MODEL_DIR))
 
 
 def decoder(rate, mode="command"):
@@ -62,6 +81,9 @@ class Listener(QThread):
     def run(self):
         try:
             model()
+        except FileNotFoundError:
+            self.message = "Проверьте папку модели · F1"
+            return
         except Exception:
             self.message = "Модель недоступна · F1"
             return
