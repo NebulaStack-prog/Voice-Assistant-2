@@ -6,7 +6,8 @@ from pathlib import Path
 from queue import Empty, Full, Queue
 from time import monotonic
 
-from dictation import LINES
+from dictation import LINES, VALUES, dictation_examples, parse_line, tokens
+from intents import CODE_EXAMPLES, code_intent, intent, voice_examples
 from PySide6.QtCore import QThread, Signal
 
 MODEL_DIR = Path(__file__).resolve().parent / "vosk-model-small-ru-0.22"
@@ -55,7 +56,10 @@ def decoder(rate, mode="command"):
     from vosk import KaldiRecognizer
     if mode == "captions":
         return KaldiRecognizer(model(), rate)
-    phrases = LINES if mode == "dictate" else COMMANDS
+    phrases = dictation_examples() if mode == "dictate" else voice_examples()
+    if mode == "dictate":
+        phrases.extend(s.replace("VAR", "икс").replace("NUM", "пять")
+                       for group in CODE_EXAMPLES.values() for s in group.split("|"))
     grammar = json.dumps([*phrases, "[unk]"], ensure_ascii=False)
     recognizer = KaldiRecognizer(model(), rate, grammar)
     recognizer.SetWords(True)
@@ -65,9 +69,20 @@ def decoder(rate, mode="command"):
 def command(result, mode="command"):
     data = json.loads(result)
     words = data.get("result", [])
-    if not words or any(word.get("conf", 0) < 0.65 for word in words):
+    # Dictation and state-changing commands are always reviewed before use.
+    scores = [word.get("conf", 0) for word in words]
+    if not scores or min(scores) < 0.4 or sum(scores) / len(scores) < 0.72:
         return None
-    return (LINES if mode == "dictate" else COMMANDS).get(data.get("text"))
+    text = data.get("text", "")
+    if not text or "[unk]" in text:
+        return None
+    if mode == "dictate":
+        for word in words:
+            value = VALUES.get(word.get("word", ""), "")
+            if value.isdecimal() and word.get("conf", 0) < 0.65:
+                return None
+        return LINES.get(text) or parse_line(text) or code_intent(tokens(text))
+    return COMMANDS.get(text) or intent(text)
 
 
 class Listener(QThread):
@@ -76,7 +91,14 @@ class Listener(QThread):
     mode = "command"
     single_caption = False
     action = None
+    heard = ""
     message = "Команда не распознана"
+
+    def interpret(self, result):
+        self.heard = json.loads(result).get("text", "")
+        self.action = command(result, self.mode)
+        if not self.action and self.heard and "[unk]" not in self.heard:
+            self.message = "Повторите · " + self.heard[:23]
 
     def run(self):
         try:
@@ -122,7 +144,7 @@ class Listener(QThread):
                             if self.single_caption and text:
                                 break
                         else:
-                            self.action = command(recognizer.Result(), self.mode)
+                            self.interpret(recognizer.Result())
                             return
                     elif live:
                         self.caption.emit(json.loads(recognizer.PartialResult())["partial"], False)
@@ -130,7 +152,7 @@ class Listener(QThread):
                 self.caption.emit(json.loads(recognizer.FinalResult())["text"], True)
                 self.message = "Микрофон выключен"
             else:
-                self.action = command(recognizer.FinalResult(), self.mode)
+                self.interpret(recognizer.FinalResult())
         except Exception:
             self.action = None
             self.message = "Проверьте микрофон · F1"

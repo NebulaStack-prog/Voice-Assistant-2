@@ -33,7 +33,7 @@ jobs:
         run: |
           $project = "test-profile/я/Voice-Assistant-2"
           New-Item -ItemType Directory -Force -Path $project | Out-Null
-          Copy-Item voice.py,dictation.py,vosk-model-small-ru-0.22 -Destination $project -Recurse
+          Copy-Item voice.py,dictation.py,intents.py,vosk-model-small-ru-0.22 -Destination $project -Recurse
           Push-Location $project
           python -c "from voice import model; model(); print('Model OK')"
           Pop-Location

@@ -24,7 +24,7 @@ class Robot(QWidget):
 
 class Window(QWidget):
     def __init__(self):
-        super().__init__(); self.setWindowTitle('NESTY AI — MVP 0.1'); self.resize(760,780); self.agent=Bandit(); self.pending=None
+        super().__init__(); self.setWindowTitle('NESTY AI – MVP 0.1'); self.resize(760,780); self.agent=Bandit(); self.pending=None
         self.speech=QTextToSpeech(self); self.speech.setLocale(__import__('PySide6.QtCore',fromlist=['QLocale']).QLocale('ru_RU'))
         l=QVBoxLayout(self); self.robot=Robot(); l.addWidget(self.robot); self.status=QLabel('Готов к работе'); l.addWidget(self.status)
         self.editor=QPlainTextEdit('set s to 0\nset i to 1\nrepeat 10 times\n    add i to s\n    add 1 to i\nend repeat\nprint s'); self.editor.setAccessibleName('Редактор NLang'); self.editor.setTabChangesFocus(True); l.addWidget(QLabel('Код NLang')); l.addWidget(self.editor)

@@ -28,7 +28,7 @@ LESSONS = [
      "пробел меняет выбор. Нажмите Enter, чтобы применить настройки в Nesty.", "Настроить", "F2"),
 ]
 SAMPLE = "set x to 5\nprint x"
-DEBUG = "set x to 5\nadd 2 to x\nprint x"
+DEBUG = "set x to 5\nx += 2\nprint x"
 DOCUMENT = "Небольшой шаг тоже важен. Сегодня вы научились запускать код и читать документы."
 
 
@@ -65,7 +65,7 @@ class Academy(QDialog):
             QComboBox, QComboBox QAbstractItemView {background:#223651; color:white; padding:5px;}
             QCheckBox::indicator { width:15px; height:15px; border:2px solid #93aac5; border-radius:4px; background:#101b2c; }
             QCheckBox::indicator:checked { background:#74eade; border:3px solid #416366; }
-            QComboBox:focus, QCheckBox:focus {border:2px solid #ffca60;}
+            QComboBox[keyboardFocus=true]:focus, QCheckBox[keyboardFocus=true]:focus {border:2px solid #ffca60;}
         """)
         self.resize(min(620, self.screen().availableGeometry().width()), 480)
         layout = QVBoxLayout(self)
@@ -263,7 +263,7 @@ class Academy(QDialog):
         self.action.hide()
         self.skip.hide()
         self.next.setFocus()
-        self.feedback(text + " Enter — дальше.")
+        self.feedback(text + " Enter – дальше.")
 
     def advance(self):
         if self.worker:

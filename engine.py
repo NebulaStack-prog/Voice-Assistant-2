@@ -9,8 +9,16 @@ VALUE = rf'(?:-?[0-9]{{1,9}}|{NAME})'
 COMPARE = {'greater than': operator.gt, 'less than': operator.lt,
            'equal to': operator.eq, 'not equal to': operator.ne,
            'at least': operator.ge, 'at most': operator.le}
-COND = rf'({VALUE}) ({"|".join(COMPARE)}) ({VALUE})'
+COMPARE.update({'>': operator.gt, '<': operator.lt, '>=': operator.ge,
+                '<=': operator.le, '==': operator.eq, '!=': operator.ne, '=': operator.eq})
+COND = rf'({VALUE})\s*([<>!=]=|[<>=]|\b(?:greater than|less than|not equal to|equal to|at least|at most)\b)\s*({VALUE})'
+SYMBOLS = {'+': 'add', '-': 'subtract', '*': 'multiply', '/': 'divide', '//': 'divide', '%': 'mod'}
+ARITH = r'(//|[-+*/%])'
+EXPR = rf'({VALUE})\s*{ARITH}\s*({VALUE})'
+CALCULATE = {'add': operator.add, 'subtract': operator.sub, 'multiply': operator.mul,
+             'divide': operator.floordiv, 'mod': operator.mod}
 RULES = [
+    (rf'({NAME})\s*=\s*({VALUE})', 'set'),
     (rf'set ({NAME}) to ({VALUE})', 'set'),
     (rf'add ({VALUE}) to ({NAME})', 'add'),
     (rf'subtract ({VALUE}) from ({NAME})', 'subtract'),
@@ -20,6 +28,20 @@ RULES = [
     (rf'print ({VALUE})', 'print'),
     (r'print ("(?:[^"\\]|\\.)*")', 'text'),
 ]
+
+SPOKEN = {
+    ">=": "больше или равно", "<=": "меньше или равно", "==": "равно", "!=": "не равно",
+    ">": "больше", "<": "меньше", "=": "равно", "+": "плюс", "-": "минус",
+    "*": "умножить на", "/": "разделить на", "//": "целочисленно разделить на", "%": "остаток от деления на",
+    "+=": "увеличить на", "-=": "уменьшить на", "*=": "умножить на",
+    "/=": "разделить на", "//=": "целочисленно разделить на", "%=": "взять остаток от деления на",
+}
+SIGN = re.compile("|".join(map(re.escape, sorted(SPOKEN, key=len, reverse=True))))
+
+
+def spoken_code(text):
+    return re.sub(r"[ \t]+", " ", SIGN.sub(lambda m: " " + SPOKEN[m[0]] + " ", text)).strip()
+
 
 def trace(source, python=False):
     if len(source) > 50000:
@@ -49,6 +71,17 @@ def trace(source, python=False):
                 if end == 'else':
                     other, pos, _ = parse(pos, ('end if',))
                 nodes.append((i, kind, cond, body, other))
+                continue
+            # Standalone x + 1 and x += 1 both update x in NLang.
+            m = re.fullmatch(rf'({NAME})\s*{ARITH}=?\s*({VALUE})', s)
+            if m:
+                target, symbol, right = m.groups()
+                nodes.append((i, 'binary', target, target, SYMBOLS[symbol], right))
+                continue
+            m = re.fullmatch(rf'(?:set\s+({NAME})\s+to\s+|({NAME})\s*=\s*|print\s+){EXPR}', s)
+            if m:
+                target, alias, left, symbol, right = m.groups()
+                nodes.append((i, 'binary', target or alias, left, SYMBOLS[symbol], right))
                 continue
             for pattern, op in RULES:
                 m = re.fullmatch(pattern, s)
@@ -125,9 +158,13 @@ def trace(source, python=False):
                     x, y = value(left), value(right)
                     if kind in ('divide', 'mod') and y == 0:
                         raise ValueError('Деление на ноль')
-                    fn = {'add': operator.add, 'subtract': operator.sub, 'multiply': operator.mul,
-                          'divide': operator.floordiv, 'mod': operator.mod}[kind]
-                    store(target, fn(x, y))
+                    result = CALCULATE[kind](x, y)
+                    if target is None:
+                        if abs(result) > 10**100:
+                            raise ValueError('Число слишком велико')
+                        emit(str(result))
+                    else:
+                        store(target, result)
                 elif op in ('repeat', 'for'):
                     count = value(args[-2])
                     if op == 'repeat' and count < 0:
