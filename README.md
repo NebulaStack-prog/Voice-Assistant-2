@@ -1,4 +1,4 @@
-# Nesty – Voice Assistant 2
+# Voice Assistant 2
 
 <p align="center">
   <img src="./VA2%20.png" alt="Nesty, the Voice Assistant 2 mascot" width="300">
