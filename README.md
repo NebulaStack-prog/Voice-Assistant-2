@@ -1,4 +1,4 @@
-# Nesty – Voice Assistant 2
+# Voice Assistant 2
 
 <p align="center">
   <img src="./VA2%20.png" alt="Nesty, the Voice Assistant 2 mascot" width="300">
@@ -11,12 +11,10 @@
 | Project ID | NS-027 |
 | Direction | [Social](https://github.com/NebulaStack-prog/NebulaStack-Social) |
 | Development Phase | Phase III |
-| Version | MVP 0.1 on `main` · [Voice preview](https://github.com/NebulaStack-prog/Voice-Assistant-2/tree/feature/nlang-files) |
+| Version | MVP 0.1 |
 | Platform | Windows |
 | Language | Python |
 | Status | Testing |
-
-> [Windows tests and build](https://github.com/NebulaStack-prog/Voice-Assistant-2/actions?query=branch%3Afeature%2Fnlang-files) · [Руководство на русском](https://github.com/NebulaStack-prog/Voice-Assistant-2/blob/feature/nlang-files/README.md)
 
 ## 📖 Overview
 
@@ -29,10 +27,15 @@ Nesty is the first project in **NebulaStack Social**. Its interface, spoken guid
 The [voice preview](https://github.com/NebulaStack-prog/Voice-Assistant-2/tree/feature/nlang-files) includes the following tools.
 
 - **Nesty Academy** – guided lessons with spoken instructions and hands-on exercises.
+
 - **Code editor** – write NLang or a learning subset of Python and inspect each step of a program.
+
 - **Voice input** – give a command or dictate a line of code, then review it before inserting it.
+
 - **Document reader** – listen to selected text or an entire TXT, Markdown, DOCX or text-based PDF file.
+
 - **Live captions** – transcribe speech and save the transcript as a text file.
+
 - **Display and speech settings** – choose larger text, a high-contrast editor or slower speech.
 
 ## 💻 Installation
@@ -58,7 +61,7 @@ The default branch contains the [original keyboard and speech prototype](./NESTY
 
 ## ⌨️ Getting Started
 
-In the voice preview, press **Enter** to start the first lesson or **Ctrl+H** to return to it later. Press **F8** and say “Открой редактор”, or press **Ctrl+E**. Run the example with **Ctrl+R** and listen to the result with **Ctrl+Shift+L**.
+In the voice preview, press **Enter** to start the first lesson or **Ctrl + H** to return to it later. Press **F8** and say “Открой редактор”, or press **Ctrl + E**. Run the example with **Ctrl + R** and listen to the result with **Ctrl + Shift + L**.
 
 | Shortcut | Action in the voice preview |
 | --- | --- |
@@ -88,7 +91,5 @@ In the voice preview, press **Enter** to start the first lesson or **Ctrl+H** to
 ## 📸 Screenshot
 
 ![Nesty home screen with the robot and buttons for emotions and the code editor](https://raw.githubusercontent.com/NebulaStack-prog/Voice-Assistant-2/1fe1212402c5d967254bda04b8eb69fff9db85e2/docs/nesty.png)
-
-[Social](https://github.com/NebulaStack-prog/NebulaStack-Social) · [NESTIMS Hub](https://github.com/NebulaStack-prog/NebulaStack-Hub)
 
 © NESTIMS
