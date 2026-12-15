@@ -440,6 +440,7 @@ class Window(Workspace, QWidget):
         self.silent = self.option("silent", "Без встроенной речи · Ctrl+Shift+M")
         self.silent.toggled.connect(lambda _: self.speech.stop())
         self.narrate = self.option("narrate", "Читать задания курса", True)
+        self.preferences_menu.addAction("Выбор и настройка голоса", self.voice_settings)
         self.irina = self.option("irina", "Голос Ирина · Piper")
         self.irina.toggled.connect(self.voice_choice)
         self.brief = self.option("brief", "Кратко читать шаги отладки")
@@ -492,6 +493,10 @@ class Window(Workspace, QWidget):
         return box.clickedButton() is discard or (box.clickedButton() is save and self.save_file())
 
     def closeEvent(self, event):
+        if getattr(self, "installation", None):
+            QMessageBox.information(self, "Ирина", "Дождитесь завершения установки голоса.")
+            event.ignore()
+            return
         self.cancel_voice()
         if self.listener is not None:
             self.listener.wait()
@@ -727,7 +732,32 @@ class Window(Workspace, QWidget):
         self.silent.toggle()
         self.pose("ready", "Без речи" if self.silent.isChecked() else "Речь включена")
 
+    def voice_settings(self):
+        from voices_ui import VoiceSettings
+        dialog = VoiceSettings(self)
+        dialog.exec()
+        dialog.deleteLater()
+
+    def voice_install_error(self, error):
+        if self.installation:
+            self.voice_installed(1)
+
+    def voice_installed(self, code):
+        from voices_ui import VoiceSettings
+        if not self.installation:
+            return
+        self.installation.deleteLater()
+        self.installation = None
+        success = code == 0 and available()
+        message = "Голос установлен. Выберите Ирину в списке." if success else "Проверьте интернет и установку Python 3.12."
+        for dialog in self.findChildren(VoiceSettings):
+            dialog.reload()
+            dialog.status.setText(message)
+        QMessageBox.information(self, "Голос Ирина", message)
+
     def voice_choice(self, enabled):
+        if enabled:
+            self.preferences.setValue("tts/custom", False)
         self.speech.stop()
         if enabled and not available():
             self.irina.setChecked(False)
@@ -753,7 +783,7 @@ class Window(Workspace, QWidget):
         for field in (self.editor, self.output):
             field.setStyleSheet(f"QPlainTextEdit {{font-size:{size}px; {colors}}}"
                                 "QPlainTextEdit[keyboardFocus=true]:focus {border:2px solid #ffca60;}")
-        self.speech.setRate(-0.3 if self.slow.isChecked() else 0)
+        self.speech.configure()
         if hasattr(self, "caption"):
             self.caption.setStyleSheet("color:#eef5ff; font-size:16px" if self.large.isChecked()
                                        else "color:#b1c2da; font-size:13px")
@@ -1075,12 +1105,16 @@ class Window(Workspace, QWidget):
         self.pose("curious", "Редактирование")
 
     def voice_error(self, *args):
+        if self.speech.try_backup():
+            return
         self.pose("error", "Озвучивание недоступно")
 
     def say(self, text):
         if self.silent.isChecked():
             return
         if self.speech.state() == QTextToSpeech.State.Error:
+            self.speech.last = text
+            self.speech.retried = False
             self.voice_error()
             return
         self.speech.stop()

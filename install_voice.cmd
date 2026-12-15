@@ -10,9 +10,9 @@ if not exist "%VOICE%\voices" mkdir "%VOICE%\voices"
 move /Y "%VOICE%\pending\ru_RU-irina-medium.onnx.json" "%VOICE%\voices\" || goto failed
 move /Y "%VOICE%\pending\ru_RU-irina-medium.onnx" "%VOICE%\voices\" || goto failed
 echo Ready. Select Irina in Nesty with F2.
-pause
+if /I not "%~1"=="quiet" pause
 exit /b 0
 :failed
 echo Installation or checksum failed. Check Python 3.12 and internet connection.
-pause
+if /I not "%~1"=="quiet" pause
 exit /b 1
