@@ -9,8 +9,7 @@
 | Project Information | Details |
 | --- | --- |
 | Project ID | NS-027 |
-| Direction | [
-Social |
+| Direction | Social |
 | Development Phase | Phase III |
 | Version | MVP 0.1 |
 | Platform | Windows |
@@ -66,17 +65,17 @@ In the voice preview, press **Enter** to start the first lesson or **Ctrl + H** 
 
 | Shortcut | Action in the voice preview |
 | --- | --- |
-| Ctrl+H | Open Nesty Academy |
-| Ctrl+E | Switch between Nesty and the editor |
+| Ctrl + H | Open Nesty Academy |
+| Ctrl + E | Switch between Nesty and the editor |
 | F8 | Listen for a command or toggle the microphone in captions |
 | F9 | Dictate a line of code |
-| Ctrl+R | Run the program |
+| Ctrl + R | Run the program |
 | F7 | Step through the program |
-| Ctrl+L | Read code or document text aloud |
-| Ctrl+Shift+L | Read the result aloud |
-| Ctrl+Shift+S | Stop speech |
-| Ctrl+D | Open the document reader |
-| Ctrl+M | Open live captions |
+| Ctrl + L | Read code or document text aloud |
+| Ctrl + Shift + L | Read the result aloud |
+| Ctrl + Shift + S | Stop speech |
+| Ctrl + D | Open the document reader |
+| Ctrl + M | Open live captions |
 | F2 | Open settings |
 
 ## 🛠 Technology Stack
