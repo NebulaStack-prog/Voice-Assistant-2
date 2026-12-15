@@ -7,9 +7,10 @@ from PySide6.QtWidgets import (QApplication, QDialog, QVBoxLayout, QHBoxLayout, 
                                QPlainTextEdit, QFileDialog, QMessageBox)
 
 from voice import Listener
+from documents import Navigation, docx_lines, markdown_tables
 
 
-def read_document(path):
+def read_document(path, ocr=None):
     if path.stat().st_size > 16_000_000:
         raise ValueError("Размер документа больше 16 МБ")
     ext = path.suffix.lower()
@@ -21,8 +22,7 @@ def read_document(path):
                 raise ValueError("Слишком большой текст DOCX")
             doc = fromstring(archive.read(part))
         ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
-        text = "\n".join("".join(t.text or "" for t in p.iter(ns + "t"))
-                         for p in doc.iter(ns + "p"))
+        text = "\n".join(docx_lines(doc, ns))
     elif ext == ".pdf":
         from pypdf import PdfReader
         pdf = PdfReader(path)
@@ -30,15 +30,21 @@ def read_document(path):
             raise ValueError("Нужен PDF без пароля, до 100 страниц")
         parts = []
         size = 0
-        for page in pdf.pages:
+        for number, page in enumerate(pdf.pages, 1):
             chunk = page.extract_text() or ""
+            if not chunk.strip() and ocr:
+                chunk = ocr.page_text(path, number)
             size += len(chunk)
             if size > 300000:
                 raise ValueError("Документ длиннее 300 000 символов")
             parts.append(chunk)
-        text = "\n\n".join(parts)
+        if not any(p.strip() for p in parts):
+            raise ValueError("Нет текстового слоя. Нужен модуль распознавания.")
+        text = "\n".join(f"Страница {i}\n{p}" for i, p in enumerate(parts, 1))
     else:
         text = path.read_text(encoding="utf-8-sig")
+    if ext == ".md" and len(text) <= 300000:
+        text = "\n".join(markdown_tables(text))
     if len(text) > 300000:
         raise ValueError("Документ длиннее 300 000 символов")
     if not text.strip():
@@ -59,7 +65,7 @@ class Reader(QThread):
             self.failed.emit("Не удалось прочитать файл. Проверьте формат.")
 
 
-class Panel(QDialog):
+class Panel(Navigation, QDialog):
     def __init__(self, owner, live=False, help_text=None):
         super().__init__(owner)
         self.owner = owner
@@ -85,7 +91,7 @@ class Panel(QDialog):
         layout.addWidget(self.text)
         self.partial = QLabel()
         self.partial.setWordWrap(True)
-        self.partial.setStyleSheet("color:#74eade; font-size:19px")
+        self.partial.setStyleSheet("color:"+owner.fg+"; font-size:19px")
         layout.addWidget(self.partial)
         self.buttons = QHBoxLayout()
         layout.addLayout(self.buttons)
@@ -97,6 +103,7 @@ class Panel(QDialog):
             if help_text:
                 self.text.setPlainText(help_text)
             else:
+                self.navigation()
                 self.open_button = self.add("Открыть", "Ctrl+O", self.open_document)
             self.add("Читать", "Ctrl+L", self.read)
             self.add("Стоп", "Ctrl+Shift+S", owner.speech.stop)
@@ -118,14 +125,23 @@ class Panel(QDialog):
 
     def read(self):
         cursor = self.text.textCursor()
-        self.owner.say(cursor.selectedText().replace("\u2029", "\n") or self.text.toPlainText() or "Нет текста")
+        if not cursor.hasSelection():
+            cursor.movePosition(cursor.MoveOperation.End, cursor.MoveMode.KeepAnchor)
+        self.owner.say(cursor.selectedText().replace("\u2029", "\n") or "Нет текста")
 
     def open_document(self):
         path, _ = QFileDialog.getOpenFileName(self, "Выберите документ", "",
                                               "Документы (*.pdf *.docx *.txt *.md)")
+        self.start_read(path)
+
+    def start_read(self, path):
         if not path or self.worker:
             return
         self.owner.speech.stop()
+        self.remember()
+        self.current = None
+        self.marks = []
+        self.pending_path = str(path)
         self.status.setText("Загрузка…")
         self.open_button.setEnabled(False)
         self.text.clear()
@@ -139,6 +155,7 @@ class Panel(QDialog):
     def loaded(self, text):
         self.status.setText("Выделите фрагмент или нажмите Ctrl+L для чтения текста")
         self.text.setPlainText(text)
+        self.resume()
         self.text.setFocus()
 
     def listen(self):
@@ -146,6 +163,7 @@ class Panel(QDialog):
             self.worker.requestInterruption()
             self.toggle.setEnabled(False)
             return
+        self.owner.speech.stop()
         self.worker = Listener(self)
         self.worker.mode = "captions"
         self.worker.listening.connect(self.started)
@@ -184,6 +202,8 @@ class Panel(QDialog):
                 QMessageBox.warning(self, "Ошибка записи", str(exc))
 
     def done(self, result):
+        if not self.live and not self.help_mode:
+            self.remember()
         self.owner.speech.stop()
         if self.worker:
             self.worker.requestInterruption()
