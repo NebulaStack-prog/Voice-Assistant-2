@@ -249,3 +249,44 @@ class PlatformTests(unittest.TestCase):
         for data in [b"{}", b"[", b" " * 16001, b'{"language":"Python","question":"q","cases":[[0,1],[0,2]]}']:
             with self.assertRaises(ValueError):
                 parse_assignment(data)
+
+    def test_full_keyboard_path(self):
+        d = self.dialog()
+        d.jump(BY_KEY["Python-math-0"])
+        d.entry.setPlainText("8")
+        QTest.keyClick(d.entry, Qt.Key.Key_Return)
+        self.assertTrue(d.passed)
+        QTest.keyClick(d.feedback, Qt.Key.Key_E, Qt.KeyboardModifier.ControlModifier)
+        self.assertTrue(self.w.python_mode)
+        self.w.activateWindow()
+        self.app.processEvents()
+        with patch.object(self.w, "say") as say:
+            QTest.keyClick(self.w.editor, Qt.Key.Key_L, Qt.KeyboardModifier.ControlModifier)
+            self.assertIn("открыть скобку", say.call_args.args[0])
+        for _ in range(3):
+            QTest.keyClick(self.w.editor, Qt.Key.Key_F7)
+        self.assertIn("Вывод: 8", self.w.output.toPlainText())
+        QTest.keyClick(self.w.editor, Qt.Key.Key_F7, Qt.KeyboardModifier.AltModifier)
+        self.assertIn("было 6, стало 8", self.w.output.toPlainText())
+        path = self.store.fileName()+".py"
+        with patch("main.QFileDialog.getSaveFileName", return_value=(path, "")):
+            QTest.keyClick(self.w.editor, Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier)
+        with open(path, encoding="utf-8") as file:
+            self.assertEqual(run(file.read(), True), "8")
+
+    def test_code_narration(self):
+        from studio import narrate_source
+        message = narrate_source("if x != 3:\n    x -= 1\nprint(x)")
+        for word in ("двоеточие", "Отступ 4", "Без отступа", "не равно", "уменьшить"):
+            self.assertIn(word, message)
+
+    def test_course_from_first_run(self):
+        from academy import Academy
+        first = Academy(self.w)
+        self.addCleanup(first.reject)
+        first.show()
+        first.activateWindow()
+        self.app.processEvents()
+        QTest.keyClick(first.next, Qt.Key.Key_T, Qt.KeyboardModifier.ControlModifier)
+        self.assertTrue(first.course_requested)
+        self.assertFalse(first.isVisible())

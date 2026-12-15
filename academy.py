@@ -50,13 +50,14 @@ class Academy(QDialog):
     def __init__(self, owner):
         super().__init__(owner)
         self.owner = owner
+        self.course_requested = False
         self.prefs = owner.preferences
         self.done_ids = set(self.prefs.value("academy/passed", "", type=str).split(",")) - {""}
         self.resume = max(1, min(8, self.prefs.value("academy/current", 1, type=int)))
         self.worker = None
         self.cancelled = False
         self.index = 0
-        self.setWindowTitle("Nesty Academy · Обучение")
+        self.setWindowTitle("Nesty · Знакомство с интерфейсом")
         self.setStyleSheet("""
             QDialog { background: #101b2c; }
             QLabel#heading { font-size: 22px; font-weight: bold; }
@@ -137,10 +138,15 @@ class Academy(QDialog):
         for key in ("Ctrl+E", "F8", "Ctrl+R", "F9", "F7", "Ctrl+D", "Ctrl+M", "F2", "Ctrl+L", "F6"):
             QShortcut(QKeySequence(key), self, activated=lambda k=key: self.handle(k))
         for key, fn in [("F1", self.repeat), ("Ctrl+Shift+S", owner.speech.stop),
-                        ("Ctrl+Right", self.advance)]:
+                        ("Ctrl+Right", self.advance), ("Ctrl+T", self.open_course),
+                        ("Ctrl+Shift+M", owner.toggle_silence)]:
             QShortcut(QKeySequence(key), self, activated=fn)
         self.preview()
         self.show_lesson(0, announce=False)
+
+    def open_course(self):
+        self.course_requested = True
+        self.accept()
 
     def button(self, row, text, slot):
         b = QPushButton(text)
@@ -176,7 +182,7 @@ class Academy(QDialog):
             if self.owner.speech.state() == QTextToSpeech.State.Error:
                 self.footer.setText("Нет системного голоса. F1 · Повторить    Esc · Выйти")
             else:
-                keys = {"Ctrl+Shift+S": "контрол шифт эс", "Ctrl+H": "контрол эйч",
+                keys = {"Ctrl+T": "контрол тэ", "Ctrl+Shift+S": "контрол шифт эс", "Ctrl+H": "контрол эйч",
                         "Ctrl+E": "контрол и", "Ctrl+R": "контрол эр", "Ctrl+D": "контрол ди",
                         "Ctrl+M": "контрол эм", "Ctrl+L": "контрол эл", "Ctrl+O": "контрол о",
                         "Ctrl+S": "контрол эс", "Ctrl+→": "контрол и стрелка вправо",
@@ -217,11 +223,11 @@ class Academy(QDialog):
         self.progress.setText(f"NESTY ACADEMY    /    Пройдено {len(self.done_ids)} из 8")
         if index == 0:
             self.title.setText("Привет! Я Nesty")
-            self.task.setText("Курс программирования и информатики — Escape, затем Ctrl+T. "
+            self.task.setText("Ctrl+T открывает курс информатики и программирования. "
                               "Enter — знакомство с интерфейсом. F1 повторяет подсказку. "
                               "Ctrl+Shift+S останавливает речь. Ctrl+H вернёт к урокам.")
             self.next.setText("Начать" if self.resume == 1 else f"Продолжить с урока {self.resume}")
-            self.message.setText("Режимы можно сочетать или оставить стандартные настройки.")
+            self.message.setText("Ctrl+Shift+M отключает встроенную речь для экранного диктора.")
         elif index == 9:
             self.title.setText("Практика завершена")
             missed = [str(i) for i in range(1, 9) if str(i) not in self.done_ids]

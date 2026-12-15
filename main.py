@@ -48,7 +48,7 @@ from PySide6.QtWidgets import (
 from engine import Bandit, run, spoken_code
 from study import Study
 import assignments
-from studio import Replay, change_text, describe, hint, python_phrase, translate
+from studio import narrate_source, Replay, change_text, describe, hint, python_phrase, translate
 from speech import Speech, Tone, available
 from reading import Panel
 from academy import Academy
@@ -196,7 +196,7 @@ class Window(QWidget):
         self.python_mode = False
         self.debugger = None
         self.listener = None
-        self.setWindowTitle("Nesty AI · NLang")
+        self.setWindowTitle("Nesty · NLang")
         self.setWindowIcon(icon("brand", "#67f6ed"))
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -215,6 +215,10 @@ class Window(QWidget):
         self.backup = QTimer(self, singleShot=True, interval=800)
         self.backup.timeout.connect(self.save_draft)
         self.speech.setLocale(QLocale("ru_RU"))
+        for candidate in self.speech.availableVoices():
+            if candidate.locale().language() == QLocale.Language.Russian:
+                self.speech.setVoice(candidate)
+                break
         self.speech.errorOccurred.connect(self.voice_error)
         self.setStyleSheet("""
             QWidget {color:#eef5ff; font: 14px "Segoe UI", "DejaVu Sans";}
@@ -275,10 +279,10 @@ class Window(QWidget):
         self.home = QWidget()
         row = QHBoxLayout(self.home)
         row.setSpacing(12)
-        self.moods = button("Курс", self.study, "face", True)
-        self.moods.setAccessibleName("Курс информатики и программирования, Ctrl+T")
+        self.course_button = button("Курс", lambda: self.study(), "face", True)
+        self.course_button.setAccessibleName("Курс информатики и программирования, Ctrl+T")
         self.open_editor = button("Редактор", lambda: self.switch(True), "code")
-        for b in (self.moods, self.open_editor):
+        for b in (self.course_button, self.open_editor):
             row.addWidget(b, 1)
         layout.addWidget(self.home)
         self.build_editor(layout)
@@ -431,6 +435,7 @@ class Window(QWidget):
         self.narrate = self.option("narrate", "Читать задания курса", True)
         self.irina = self.option("irina", "Голос Ирина · Piper")
         self.irina.toggled.connect(self.voice_choice)
+        self.brief = self.option("brief", "Кратко читать шаги отладки")
         self.tones = self.option("tones", "Звуки шагов отладки")
         self.recovery = self.option("recovery", "Сохранять локальный черновик")
         self.recovery.toggled.connect(self.draft_option)
@@ -455,7 +460,7 @@ class Window(QWidget):
         name = self.path.name if self.path else "Без имени"
         dirty = self.editor.document().isModified()
         lang = "Python" if self.python_mode else "NLang"
-        self.setWindowTitle(f"{name}{' *' if dirty else ''} – Nesty AI · {lang}")
+        self.setWindowTitle(f"{name}{' *' if dirty else ''} – Nesty · {lang}")
         self.file_button.setText(("Py" if self.python_mode else "Файл") + (" *" if dirty else ""))
         description = name + (", есть изменения" if dirty else "")
         self.file_button.setToolTip(description)
@@ -616,7 +621,7 @@ class Window(QWidget):
             action.setChecked(state == self.robot.state)
             action.triggered.connect(lambda checked=False, s=state: self.pose(s))
         menu.exec(
-            self.moods.mapToGlobal(self.moods.rect().topLeft())
+            self.course_button.mapToGlobal(self.course_button.rect().topLeft())
             - QPoint(0, menu.sizeHint().height())
         )
         menu.deleteLater()
@@ -630,7 +635,7 @@ class Window(QWidget):
         self.pose(
             "curious" if editing else "ready", "Редактирование" if editing else None
         )
-        (self.editor if editing else self.open_editor).setFocus()
+        (self.editor if editing else self.course_button).setFocus()
         self.update()
 
     def show_panel(self, live=False, help_text=None):
@@ -645,6 +650,7 @@ class Window(QWidget):
         if self.listener:
             self.listener.wait()
         self.speech.stop()
+        self.greeting.stop()
         self.robot.animate(False)
         dialog = Study(self, mode)
         dialog.exec()
@@ -668,7 +674,10 @@ class Window(QWidget):
         dialog = Academy(self)
         QTimer.singleShot(0, dialog.repeat)
         dialog.exec()
+        course_requested = dialog.course_requested
         dialog.deleteLater()
+        if course_requested:
+            self.study()
         if self.panel.isHidden():
             self.pose("ready")
 
@@ -765,6 +774,11 @@ class Window(QWidget):
             field.setStyleSheet(f"QPlainTextEdit {{font-size:{size}px; {colors}}}"
                                 "QPlainTextEdit[keyboardFocus=true]:focus {border:2px solid #ffca60;}")
         self.speech.setRate(-0.3 if self.slow.isChecked() else 0)
+        if hasattr(self, "caption"):
+            self.caption.setStyleSheet("color:#eef5ff; font-size:16px" if self.large.isChecked()
+                                       else "color:#b1c2da; font-size:13px")
+            self.caption.setText("Ctrl+T · Курс   F1 · Справка" if self.large.isChecked()
+                                 else "Ctrl+T · Курс   F1 · Справка   F2 · Настройки")
 
     def set_python(self, enabled):
         self.python_mode = enabled
@@ -886,6 +900,8 @@ class Window(QWidget):
             return
         except StopIteration:
             self.pose("happy", "Выполнено")
+            if not self.output.toPlainText().endswith("Alt+F7 — шаг назад."):
+                self.output.appendPlainText("Программа завершена. Alt+F7 — шаг назад.")
             if self.auto.isChecked():
                 self.say("Программа завершена")
             return
@@ -915,7 +931,8 @@ class Window(QWidget):
         self.output.setPlainText("\n".join(part for part in parts if part))
         self.pose("curious", f"Шаг · строка {number}")
         if self.auto.isChecked():
-            self.say(spoken_code(". ".join(part for part in parts[:3] if part)) +
+            selected = parts[:2] if self.brief.isChecked() else parts[:3]
+            self.say(spoken_code(". ".join(part for part in selected if part)) +
                      (". Вывод " + output[-1] if output and block.text().strip().startswith("print") else ""))
 
     def report_error(self, result):
@@ -1087,7 +1104,7 @@ class Window(QWidget):
         self.speech.say(text)
 
     def read_code(self):
-        self.say(spoken_code(self.editor.toPlainText()) or "Редактор пуст")
+        self.say(narrate_source(self.editor.toPlainText()) or "Редактор пуст")
 
     def read_result(self):
         self.say(self.output.toPlainText() or "Нет результата")
@@ -1131,7 +1148,7 @@ class Window(QWidget):
         margin = min(36, max(14, side // 21))
         self.layout().setContentsMargins(margin, margin // 2, margin, margin)
         self.home.layout().setContentsMargins(0, 0, 0, 0)
-        for b in (self.moods, self.open_editor):
+        for b in (self.course_button, self.open_editor):
             b.setFixedHeight(max(44, min(70, side // 12)))
         super().resizeEvent(event)
 
@@ -1186,6 +1203,9 @@ if __name__ == "__main__":
         import defusedxml.ElementTree
         for mode in ("command", "dictate", "captions"):
             decoder(16000, mode)
+        from curriculum import COURSE
+        if not all(t.assess(t.solution.split("|")[0])[0] for t in COURSE):
+            sys.exit(1)
         if run("x = 5\nprint(x)", True) != "5":
             sys.exit(1)
         sys.exit(0)

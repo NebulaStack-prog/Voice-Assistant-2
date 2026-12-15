@@ -77,7 +77,10 @@ class Panel(QDialog):
         self.text.setReadOnly(True)
         self.text.setTabChangesFocus(True)
         self.text.setAccessibleName(self.windowTitle())
-        self.text.setStyleSheet("font-size: 21px; background:#080d17; color:white")
+        for key, delta in [("Ctrl+=", 1), ("Ctrl++", 1), ("Ctrl+-", -1), ("Ctrl+0", 0)]:
+            QShortcut(QKeySequence(key), self, activated=lambda d=delta: self.scale(d))
+        QShortcut(QKeySequence("Ctrl+Shift+M"), self, activated=owner.toggle_silence)
+        self.scale(None)
         layout.addWidget(self.text)
         self.partial = QLabel()
         self.partial.setWordWrap(True)
@@ -98,6 +101,11 @@ class Panel(QDialog):
             self.add("Стоп", "Ctrl+Shift+S", owner.speech.stop)
         self.add("Закрыть", "Esc", self.reject)
         self.text.setFocus()
+
+    def scale(self, delta):
+        if delta is not None:
+            self.owner.zoom(delta)
+        self.text.setStyleSheet(f"font-size:{self.owner.text_size()}px; background:black; color:white")
 
     def add(self, label, key, action):
         button = QPushButton(f"{label} · {key}")

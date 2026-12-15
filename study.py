@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QGridLayout, QH
 from curriculum import COURSE, BY_KEY, Progress, Task
 from dictation import tokens
 from engine import spoken_code
+from studio import narrate_source
 from voice import Listener
 
 
@@ -187,11 +188,15 @@ class Study(QDialog):
         self.entry.setPlainText(self.drafts.get(task.key, task.source if program else ""))
         self.entry.setAccessibleName("Исправьте код, Ctrl+Enter проверить" if program else "Ответ, Enter проверить")
         self.entry.setPlaceholderText("Ваш ответ · Enter для проверки" if not program else "Введите программу")
-        text = f"{task.topic}\n\n" + ("" if self.exam else task.lesson + "\n\n") + task.question
+        instruction = "Переменная x уже задана. Исправьте код." if program else ""
+        if self.exam and task.kind == "short":
+            instruction = "Короткий ответ. Для логических операций 1 означает истину, 0 — ложь."
+        text = f"{task.topic}\n\n" + ((instruction if self.exam else task.lesson) + "\n\n") + task.question
         if task.source and not program:
             text += "\n\n" + task.source
         self.prompt.setPlainText(text)
         self.entry.setAccessibleDescription(text)
+        self.feedback.setAccessibleDescription("")
         self.feedback.setPlainText("F1 повторить. Alt+3 к заданию, Alt+4 к ответу. Ctrl+Enter проверить. Ctrl+Shift+S тишина.")
         self.actions[0].setText("Проверить · Ctrl+Enter")
         self.actions[0].setAccessibleName(self.actions[0].text())
@@ -216,7 +221,9 @@ class Study(QDialog):
             return
         text = self.prompt.toPlainText()
         if self.task.kind == "program":
-            text += "\n" + self.entry.toPlainText()
+            text += "\n" + narrate_source(self.entry.toPlainText())
+        elif self.task.kind == "predict":
+            text = text.removesuffix(self.task.source) + narrate_source(self.task.source)
         if self.task.kind == "type":
             text = text.rsplit("\n", 1)[0] + " ".join(
                 {" ": "пробел", ";": "точка с запятой", "(": "открыть скобку", ")": "закрыть скобку",

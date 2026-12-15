@@ -183,3 +183,21 @@ def python_phrase(line, previous):
     else:
         content = translate(line)
     return " " * indent + content
+
+
+def narrate_source(source):
+    """Announce indentation changes and the delimiters needed for Python dictation."""
+    parts = []
+    previous = 0
+    for i, line in enumerate(source.splitlines(), 1):
+        if not line.strip():
+            continue
+        indent = len(line.expandtabs(4)) - len(line.expandtabs(4).lstrip())
+        label = f"Строка {i}. "
+        if indent != previous:
+            label += (f"Отступ {indent}. " if indent else "Без отступа. ")
+        previous = indent
+        text = spoken_code(line).replace("(", " открыть скобку ").replace(")", " закрыть скобку ")
+        text = text.replace(":", " двоеточие ").replace('"', " кавычки ").replace("#", " комментарий ")
+        parts.append(label + text.strip())
+    return ".\n".join(parts)
