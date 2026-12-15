@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QGridLayout, QH
 from curriculum import COURSE, BY_KEY, Progress, Task
 from dictation import tokens
 from engine import spoken_code
+from answers import judge
 from studio import narrate_source
 from voice import Listener
 
@@ -253,7 +254,14 @@ class Study(QDialog):
         if not text.strip():
             self.notify("Пустой ответ. Alt+4 возвращает к полю ввода.")
             return
-        correct, why = self.task.assess(text)
+        if self.task.kind in ("program", "type"):
+            correct, why = self.task.assess(text)
+        else:
+            verdict = judge(text, self.task.solution, self.task.hint)
+            if verdict.clarify:
+                self.notify(verdict.message + " Alt+4 – к ответу.")
+                return
+            correct, why = verdict.correct, verdict.message
         if self.exam:
             self.answers.append((self.task, correct))
             self.passed = True
@@ -387,11 +395,7 @@ class Study(QDialog):
 
     def heard(self, text, final):
         if final and text and not self.cancelled:
-            parts = tokens(text)
-            number = "".join(parts) if len(parts) == 1 else ""
-            if len(parts) == 2 and parts[0] == "минус":
-                number = "-" + parts[1]
-            self.entry.setPlainText(number if number.lstrip("-").isdecimal() else text)
+            self.entry.setPlainText(text)
             self.entry.setFocus()
             self.feedback.setPlainText("Проверьте ответ. Enter — подтвердить.")
             if self.owner.narrate.isChecked():

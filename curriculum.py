@@ -5,6 +5,7 @@ import json
 import re
 
 from engine import run
+from answers import judge
 
 
 @dataclass(frozen=True)
@@ -42,8 +43,8 @@ class Task:
             i = next((i for i, (a, b) in enumerate(zip(text, self.solution)) if a != b),
                      min(len(text), len(self.solution)))
             return False, f"Первое отличие на позиции {i+1}. Проверьте раскладку, пробелы и регистр."
-        normal = lambda s: " ".join(s.casefold().replace("ё", "е").split()).rstrip(".")
-        return any(normal(text) == normal(a) for a in self.solution.split("|")), ""
+        verdict = judge(text, self.solution, self.hint)
+        return verdict.correct, verdict.message
 
 
 def build():
