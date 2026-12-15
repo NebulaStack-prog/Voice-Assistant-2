@@ -145,7 +145,7 @@ class Tone(QThread):
     def play(self, event, changes):
         if self.isRunning() or sys.platform != "win32":
             return
-        if event:
+        if event and not changes:
             self.notes = (760,) if "истинно" in event else (380,) if "ложно" in event else (520, 520)
         elif changes:
             _, old, new = changes[0]

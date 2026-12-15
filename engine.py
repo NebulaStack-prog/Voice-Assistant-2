@@ -103,7 +103,7 @@ def parse_program(source, python=False):
     return python_nodes(source) if python else parse()[0]
 
 
-def trace(source, python=False):
+def trace(source, python=False, explain=True):
     nodes = parse_program(source, python)
     env, output = {}, []
     steps = 0
@@ -138,7 +138,13 @@ def trace(source, python=False):
         a, op, b = cond
         return COMPARE[op](value(a), value(b))
 
-    def execute(nodes):
+    def comparison(cond):
+        left, op, right = cond
+        symbol = {v: k for k, v in COMPARE.items() if k != "="}[COMPARE[op]]
+        result = condition(cond)
+        return f"{value(left)} {symbol} {value(right)}. Условие " + ("истинно" if result else "ложно")
+
+    def execute(nodes, context="", loop=None):
         for i, op, *args in nodes:
             tick(i)
             try:
@@ -180,21 +186,41 @@ def trace(source, python=False):
                         if op == 'for':
                             store(args[0], index)
                         yield i, env.copy(), output, f'Повтор {index+1} из {count}'
-                        yield from execute(args[-1])
+                        yield from execute(args[-1], f'Итерация {index+1}. ')
                     continue
                 elif op in ('if', 'while'):
+                    iteration = 0
+                    distance = None
+                    diverging = 0
                     while True:
                         test = condition(args[0])
-                        yield i, env.copy(), output, 'Условие истинно' if test else 'Условие ложно'
+                        detail = comparison(args[0]) if explain else ""
+                        if op == "while" and test:
+                            iteration += 1
+                            detail = f"Итерация {iteration}. " + detail
+                            current = abs(value(args[0][0]) - value(args[0][2]))
+                            diverging = diverging+1 if distance is not None and current >= distance else 0
+                            distance = current
+                            if diverging >= 3:
+                                detail += ". Возможен бесконечный цикл. Проверьте изменение условия."
+                        yield i, env.copy(), output, detail
                         if op == 'if':
-                            yield from execute(args[1] if test else args[2])
+                            yield from execute(args[1] if test else args[2], context, loop)
                             break
                         if not test:
                             break
                         tick(i)
-                        yield from execute(args[1])
+                        yield from execute(args[1], f'Итерация {iteration}. ', args[0])
                     continue
-                yield i, env.copy(), output, ''
+                detail = ""
+                if explain:
+                    purpose = ("Вывод результата" if op in ("print", "text") or (op == "binary" and not args[0])
+                               else "Присваивание" if op == "set" else "Вычисление и запись")
+                    detail = context + purpose
+                    if loop:
+                        detail += ". После шага " + comparison(loop)
+                        detail += ". Цикл продолжится" if condition(loop) else ". На проверке цикл завершится"
+                yield i, env.copy(), output, detail
             except ValueError as e:
                 if str(e).startswith('Строка '):
                     raise
@@ -205,7 +231,7 @@ def trace(source, python=False):
 
 def run(source, python=False):
     output = []
-    for _, _, output, _ in trace(source, python):
+    for _, _, output, _ in trace(source, python, explain=False):
         pass
     return '\n'.join(output)
 

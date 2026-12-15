@@ -187,7 +187,10 @@ class FocusIndicator(QObject):
         return False
 
 
-class Window(QWidget):
+from workspace import Workspace, CodeField
+
+
+class Window(Workspace, QWidget):
     def __init__(self, preferences=None):
         super().__init__()
         app = QApplication.instance()
@@ -372,7 +375,8 @@ class Window(QWidget):
             button("Читать код · Ctrl+L", self.read_code, "sound", compact=True)
         )
         row.addWidget(button("Запуск", self.execute, "play", True))
-        self.editor = QPlainTextEdit(EXAMPLE)
+        self.editor = CodeField(EXAMPLE)
+        self.init_workspace(menu.addMenu("Редактирование и вкладки"))
         self.output = QPlainTextEdit()
         self.output.setReadOnly(True)
         self.output.setPlaceholderText("Запустите код клавишами Ctrl+R")
@@ -440,7 +444,7 @@ class Window(QWidget):
         self.irina.toggled.connect(self.voice_choice)
         self.brief = self.option("brief", "Кратко читать шаги отладки")
         self.tones = self.option("tones", "Звуки шагов отладки")
-        self.recovery = self.option("recovery", "Сохранять локальный черновик")
+        self.recovery = self.option("recovery", "Сохранять локальный черновик", True)
         self.recovery.toggled.connect(self.draft_option)
         self.large = self.option("large", "Крупный код и вывод")
         self.contrast = self.option("contrast", "Контрастный редактор")
@@ -463,7 +467,7 @@ class Window(QWidget):
         name = self.path.name if self.path else "Без имени"
         dirty = self.editor.document().isModified()
         lang = "Python" if self.python_mode else "NLang"
-        self.setWindowTitle(f"{name}{' *' if dirty else ''} – Nesty · {lang}")
+        self.setWindowTitle(f"{self.page+1}/{len(self.pages)} · {name}{' *' if dirty else ''} – Nesty · {lang}")
         self.file_button.setText(("Py" if self.python_mode else "Файл") + (" *" if dirty else ""))
         description = name + (", есть изменения" if dirty else "")
         self.file_button.setToolTip(description)
@@ -491,7 +495,7 @@ class Window(QWidget):
         self.cancel_voice()
         if self.listener is not None:
             self.listener.wait()
-        if self.confirm_changes():
+        if self.confirm_all():
             self.clear_draft()
             self.speech.shutdown()
             self.tone.wait()
@@ -500,11 +504,11 @@ class Window(QWidget):
             event.ignore()
 
     def load_program(self, path, source, python=False):
-        self.clear_draft()
         self.set_python(python)
         self.speech.stop()
         self.path = path
         self.editor.setPlainText(source)
+        self.save_draft()
         self.output.clear()
         self.update_title()
         self.switch(True)
@@ -517,7 +521,7 @@ class Window(QWidget):
         filename, _ = QFileDialog.getOpenFileName(
             self, "Открыть программу", str(self.path or ""), "Программы (*.nlang *.py *.txt)"
         )
-        if not filename or not self.confirm_changes():
+        if not filename:
             return
         path = Path(filename)
         try:
@@ -528,6 +532,8 @@ class Window(QWidget):
         except (OSError, ValueError) as error:
             QMessageBox.warning(self, "Не удалось открыть файл", f"Ожидается текст UTF-8.\n{error}")
             return
+        if self.path or self.editor.document().isModified():
+            self.add_page()
         self.load_program(path, source, path.suffix.lower() == ".py")
 
     def save_file(self, save_as=False):
@@ -552,8 +558,8 @@ class Window(QWidget):
             QMessageBox.warning(self, "Не удалось сохранить файл", target.errorString())
             return False
         self.path = path
-        self.clear_draft()
         self.editor.document().setModified(False)
+        self.save_draft()
         self.update_title()
         self.pose("happy", "Сохранено")
         return True
@@ -741,35 +747,6 @@ class Window(QWidget):
         else:
             self.clear_draft()
 
-    def save_draft(self):
-        if self.recovery.isChecked() and self.editor.document().isModified():
-            source = self.editor.toPlainText()
-            if len(source) <= 50000:
-                self.preferences.setValue("draft/source", source)
-                self.preferences.setValue("draft/python", self.python_mode)
-                self.preferences.sync()
-        else:
-            self.clear_draft()
-
-    def clear_draft(self):
-        self.backup.stop()
-        self.preferences.remove("draft")
-        self.preferences.sync()
-
-    def restore_draft(self):
-        if not self.preferences.contains("draft/source"):
-            self.pose("ready", "Нет черновика")
-            return
-        text = self.preferences.value("draft/source", "", type=str)
-        mode = self.preferences.value("draft/python", False, type=bool)
-        if QMessageBox.question(self, "Черновик", "Восстановить последний черновик в новом документе?") == QMessageBox.StandardButton.Yes:
-            if self.confirm_changes():
-                self.load_program(None, text, mode)
-                self.editor.document().setModified(True)
-                self.save_draft()
-        else:
-            self.clear_draft()
-
     def apply_access(self):
         size = self.text_size()
         colors = "color:white; background:black; border:2px solid white;" if self.contrast.isChecked() else ""
@@ -793,7 +770,8 @@ class Window(QWidget):
         if self.confirm_changes():
             self.load_program(None, "s = 0\nfor i in range(10):\n    s += i\nprint(s)", True)
 
-    def dictate(self):
+    def dictate(self, replace=False):
+        self.replace_line = replace
         self.switch(True)
         self.toggle_voice("dictate")
 
@@ -808,7 +786,8 @@ class Window(QWidget):
                 return
         box.setWindowTitle("Диктовка Python" if self.python_mode else "Диктовка NLang")
         box.setTextFormat(Qt.TextFormat.PlainText)
-        box.setText("Вставить после текущей строки?\n" + line)
+        prompt = "Заменить текущую строку?" if self.replace_line else "Вставить после текущей строки?"
+        box.setText(prompt + "\n" + line)
         role = QMessageBox.ButtonRole
         yes = box.addButton("Вставить", role.AcceptRole)
         cancel = box.addButton("Отмена", role.RejectRole)
@@ -820,7 +799,7 @@ class Window(QWidget):
             def flip():
                 nonlocal line
                 line = re.sub(r"(?<= )[+-](?==? )", lambda m: "-" if m[0] == "+" else "+", line, count=1)
-                box.setText("Вставить после текущей строки?\n" + line)
+                box.setText(prompt + "\n" + line)
                 self.say(spoken_code(line))
 
             QShortcut(QKeySequence("F3"), box, activated=flip)
@@ -833,11 +812,12 @@ class Window(QWidget):
             return
         cursor = self.editor.textCursor()
         cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock)
-        if self.python_mode and not cursor.block().text().strip():
+        if self.replace_line or (self.python_mode and not cursor.block().text().strip()):
             cursor.movePosition(QTextCursor.MoveOperation.StartOfBlock, QTextCursor.MoveMode.KeepAnchor)
             cursor.insertText(line)
         else:
             cursor.insertText(("\n" if cursor.block().text() else "") + line)
+        self.replace_line = False
         self.editor.setTextCursor(cursor)
         self.editor.setFocus()
 

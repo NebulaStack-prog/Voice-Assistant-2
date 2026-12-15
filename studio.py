@@ -40,11 +40,11 @@ class Replay:
         line, env, out, length, event, changes = self.frames[index]
         return line, env, out[:length], event, changes
 
-    def history(self):
+    def history(self, name=None):
         rows = []
         for i in range(self.index + 1):
             line, _, _, _, _, changes = self.frames[i]
-            rows.extend(f"Строка {line}. {change_text(*change)}" for change in changes)
+            rows.extend(f"Строка {line}. {change_text(*change)}" for change in changes if not name or change[0] == name)
         return "\n".join(rows) or "Изменений пока нет."
 
 
@@ -138,9 +138,15 @@ def translate(source):
                 emit(f"print({atom(args[0])})")
             elif op == "binary":
                 target, left, kind, right = args
+                expr = f"{atom(left)} {symbols[kind]} {atom(right)}"
                 if not target:
-                    raise ValueError(f"Строка {line}: сохраните выражение в переменной перед print.")
-                emit(f"{atom(target)} = {atom(left)} {symbols[kind]} {atom(right)}")
+                    tmp = f"_out{line}"
+                    while tmp in used:
+                        tmp += "_"
+                    emit(f"{tmp} = {expr}")
+                    emit(f"print({tmp})")
+                else:
+                    emit(f"{atom(target)} = {expr}")
             elif op in symbols:
                 a, b = args[::-1] if op in ("add", "subtract") else args
                 emit(f"{atom(a)} {symbols[op]}= {atom(b)}")
@@ -194,6 +200,12 @@ def narrate_source(source):
             continue
         indent = len(line.expandtabs(4)) - len(line.expandtabs(4).lstrip())
         label = f"Строка {i}. "
+        if line.strip().startswith("end "):
+            label += "Закрытие блока. "
+        elif line.strip().endswith(":") or re.match(r"\s*(if|while|repeat) ", line):
+            label += "Открытие блока. "
+        if previous > indent and not line.strip().startswith("end "):
+            label += "Выход из блока. "
         if indent != previous:
             label += (f"Отступ {indent}. " if indent else "Без отступа. ")
         previous = indent

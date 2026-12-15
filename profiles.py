@@ -45,9 +45,9 @@ class Profiles:
                                         "Выберите ученика или введите новое имя",
                                         self.names, self.index, True)
         if ok and name.strip() and name.strip() != self.names[self.index]:
-            if not window.confirm_changes():
+            if not window.confirm_all():
                 return
-            window.load_program(None, "")
+            window.forget_pages()
             self.select(name.strip()[:48])
             window.pose("ready", "Профиль выбран")
             window.welcome()
