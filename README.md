@@ -1,7 +1,7 @@
 # Voice Assistant 2
 
 <p align="center">
-  <img src="./VA2%20.png" alt="Nesty, the Voice Assistant 2 mascot" width="300">
+  <img src="./VA2.jpg" alt="Nesty, the Voice Assistant 2 mascot" width="300">
 </p>
 
 > Write a line. Hear it run.
