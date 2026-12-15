@@ -17,6 +17,7 @@ class VoiceSettings(QDialog):
         self.s = owner.speech
         self.prefs = owner.preferences
         self.setStyleSheet("QDialog {background:#132239;} QComboBox {background:#263951; padding:6px;}")
+        self.setStyleSheet(self.styleSheet().replace("#132239", owner.bg).replace("#263951", owner.bg))
         box = QVBoxLayout(self)
         self.combo = QComboBox()
         self.combo.setAccessibleName("Голос")

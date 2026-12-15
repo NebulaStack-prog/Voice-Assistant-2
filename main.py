@@ -166,25 +166,8 @@ def side_for(area):
     )
 
 
-class FocusIndicator(QObject):
-    """Keep keyboard focus functional while hiding the ring after pointer input."""
-    keyboard = True
-
-    def mark(self, widget):
-        if isinstance(widget, QWidget) and widget.property("keyboardFocus") != self.keyboard:
-            widget.setProperty("keyboardFocus", self.keyboard)
-            widget.style().unpolish(widget)
-            widget.style().polish(widget)
-            widget.update()
-
-    def eventFilter(self, widget, event):
-        kind = event.type()
-        if kind in (QEvent.Type.MouseButtonPress, QEvent.Type.KeyPress, QEvent.Type.Shortcut):
-            self.keyboard = kind != QEvent.Type.MouseButtonPress
-            self.mark(QApplication.focusWidget())
-        elif kind == QEvent.Type.FocusIn:
-            self.mark(widget)
-        return False
+from access import Access, COMMON, FocusIndicator, run_window
+HELP = COMMON + HELP
 
 
 from workspace import Workspace, CodeField
@@ -193,18 +176,19 @@ from workspace import Workspace, CodeField
 from commands import Commands
 
 
-class Window(Workspace, Commands, QWidget):
+class Window(Workspace, Commands, Access, QWidget):
     def __init__(self, preferences=None):
         super().__init__()
         app = QApplication.instance()
         if not hasattr(app, "focus_indicator"):
             app.focus_indicator = FocusIndicator(app)
             app.installEventFilter(app.focus_indicator)
+        self.help_text = HELP + "\n\nКоманды F8\n" + "\n".join(COMMANDS)
         self.python_mode = False
         self.debugger = None
         self.listener = None
         self.setWindowTitle("Nesty · NLang")
-        self.setWindowIcon(icon("brand", "#67f6ed"))
+        self.setWindowIcon(QIcon(str(Path(__file__).with_name("VA2.jpg"))))
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         area = self.screen().availableGeometry()
@@ -294,6 +278,7 @@ class Window(Workspace, Commands, QWidget):
             row.addWidget(b, 1)
         layout.addWidget(self.home)
         self.build_editor(layout)
+        self.init_display()
         self.idle = QTimer(self, singleShot=True, interval=90000)
         self.idle.timeout.connect(lambda: self.pose("sleep"))
         self.greeting = QTimer(self, singleShot=True, interval=2200)
@@ -429,7 +414,7 @@ class Window(Workspace, Commands, QWidget):
         self.preferences_menu.addAction("Прогресс · Ctrl+P", lambda: self.study("report"))
         self.preferences_menu.addAction("Знакомство · Ctrl+H", self.academy)
         self.preferences_menu.addAction("Эмоции", self.choose_mood)
-        self.preferences_menu.addAction("Голосовые команды · F1", self.voice_help)
+        self.preferences_menu.addAction("Справка · Ctrl+F1", self.voice_help)
         self.preferences_menu.addAction("Документы · Ctrl+D", lambda: self.show_panel())
         self.preferences_menu.addAction("Субтитры · Ctrl+M", lambda: self.show_panel(True))
         self.preferences_menu.addAction("Профили учеников", lambda: self.preferences.choose(self))
@@ -650,7 +635,7 @@ class Window(Workspace, Commands, QWidget):
         self.home.setVisible(not editing)
         self.caption.setVisible(not editing)
         size = 16 if editing else min(34, self.width() // 17)
-        self.status.setStyleSheet(f"font-size:{size}px; font-weight:600")
+        self.status.setStyleSheet(f"font-size:{round(size*self.factor)}px; font-weight:600")
         self.pose(
             "curious" if editing else "ready", "Редактирование" if editing else None
         )
@@ -661,7 +646,7 @@ class Window(Workspace, Commands, QWidget):
         self.cancel_voice()
         self.speech.stop()
         panel = Panel(self, live, help_text)
-        panel.exec()
+        run_window(panel, self)
         panel.deleteLater()
 
     def study(self, mode="continue"):
@@ -672,7 +657,7 @@ class Window(Workspace, Commands, QWidget):
         self.greeting.stop()
         self.robot.animate(False)
         dialog = Study(self, mode)
-        dialog.exec()
+        run_window(dialog, self)
         dialog.deleteLater()
         self.robot.animate(self.motion.isChecked())
 
@@ -692,7 +677,7 @@ class Window(Workspace, Commands, QWidget):
         self.idle.stop()
         dialog = Academy(self)
         QTimer.singleShot(0, dialog.repeat)
-        dialog.exec()
+        run_window(dialog, self)
         course_requested = dialog.course_requested
         dialog.deleteLater()
         if course_requested:
@@ -701,14 +686,15 @@ class Window(Workspace, Commands, QWidget):
             self.pose("ready")
 
     def voice_help(self):
-        self.show_panel(help_text=HELP + "\n\nКоманды F8\n" + "\n".join(COMMANDS))
+        self.show_panel(help_text=self.help_text)
 
     def text_size(self):
         base = 21 if self.large.isChecked() else 15
-        return max(15, min(60, base + 3*self.preferences.value("zoom", 0, type=int)))
+        return max(15, min(60, round(base*getattr(self, "factor", 1)) + 3*self.preferences.value("zoom", 0, type=int)))
 
     def zoom(self, delta):
         base = 21 if self.large.isChecked() else 15
+        base = round(base * self.factor)
         offset = (self.text_size() - base) // 3
         self.preferences.setValue("zoom", max(-2, min(15, offset + delta)) if delta else 0)
         self.apply_access()
@@ -740,7 +726,7 @@ class Window(Workspace, Commands, QWidget):
     def voice_settings(self):
         from voices_ui import VoiceSettings
         dialog = VoiceSettings(self)
-        dialog.exec()
+        run_window(dialog, self)
         dialog.deleteLater()
 
     def voice_install_error(self, error):
@@ -785,14 +771,15 @@ class Window(Workspace, Commands, QWidget):
     def apply_access(self):
         size = self.text_size()
         colors = "color:white; background:black; border:2px solid white;" if self.contrast.isChecked() else ""
+        if getattr(self, "theme", "dark") != "dark" and not self.contrast.isChecked():
+            colors = self.field_colors()
         for field in (self.editor, self.output):
             field.setStyleSheet(f"QPlainTextEdit {{font-size:{size}px; {colors}}}"
                                 "QPlainTextEdit[keyboardFocus=true]:focus {border:2px solid #ffca60;}")
         self.speech.configure()
         if hasattr(self, "caption"):
-            self.caption.setStyleSheet("color:#eef5ff; font-size:16px" if self.large.isChecked()
-                                       else "color:#b1c2da; font-size:13px")
-            self.caption.setText("Ctrl+T · Курс   F1 · Справка" if self.large.isChecked()
+            self.caption.setStyleSheet(f"font-size:{round((16 if self.large.isChecked() else 13)*getattr(self, 'factor', 1))}px")
+            self.caption.setText("Ctrl+T · Курс   F1 · Справка" if self.large.isChecked() or self.width() < 350*getattr(self, "factor", 1)
                                  else "Ctrl+T · Курс   F1 · Справка   F2 · Настройки")
 
     def set_python(self, enabled):
@@ -1188,7 +1175,7 @@ class Window(Workspace, Commands, QWidget):
             bg.setColorAt(0, QColor("#203f54"))
             bg.setColorAt(0.62, QColor("#142237"))
             bg.setColorAt(1, QColor("#0e1625"))
-            p.setBrush(bg)
+            p.setBrush(bg if self.theme == "dark" else QColor(self.bg))
             p.setPen(QPen(QColor("#34455c"), 1))
             p.drawRoundedRect(
                 QRectF(0.5, 0.5, side - 1, self.height() - 1), min(30, side * 0.055), min(30, side * 0.055)

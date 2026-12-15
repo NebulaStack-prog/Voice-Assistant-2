@@ -29,7 +29,7 @@ class Robot(QWidget):
     def __init__(self):
         super().__init__()
         self.motion = True
-        self.timer = QTimer(self, interval=40)
+        self.timer = QTimer(self, interval=50)
         self.timer.timeout.connect(self.update)
         self.pose("ready")
 
@@ -99,6 +99,10 @@ class Robot(QWidget):
                     p.rotate(123 + 19 * sin(9 * t))
                 elif state == "happy":
                     p.rotate(22 + 7 * sin(5 * t))
+            elif state == "thinking":
+                p.rotate(-38 + 4 * sin(3 * t))
+            elif state == "curious":
+                p.rotate(-21 + 3 * sin(2 * t))
             box(-12, -12, 24, 60, 11, limbs)
             p.restore()
         box(77, 121, 86, 80, 16, gradient("#8696ae", "#b3c1d3", 121, 80))

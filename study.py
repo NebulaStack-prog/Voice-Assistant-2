@@ -46,8 +46,10 @@ class Study(QDialog):
             QComboBox QAbstractItemView {background:#132238; selection-background-color:#376688;}
             QProgressBar {background:#283c56; border:0; border-radius:4px;}
             QProgressBar::chunk {background:#71e8d1; border-radius:4px;}
-            QComboBox:focus, QPushButton:focus, QPlainTextEdit:focus {border:2px solid #ffcd68;}
+            QComboBox[keyboardFocus=true]:focus, QPushButton[keyboardFocus=true]:focus, QPlainTextEdit[keyboardFocus=true]:focus {border:2px solid #ffcd68;}
         """)
+        self.setStyleSheet(self.styleSheet().replace("#0d192b", owner.bg).replace("#20324d", owner.bg)
+                           .replace("#132238", owner.bg).replace("#8ef6e3", owner.fg))
         area = self.screen().availableGeometry()
         self.resize(min(880, area.width()-24), min(760, area.height()-48))
         layout = QVBoxLayout(self)
@@ -135,12 +137,18 @@ class Study(QDialog):
             for widget in [self.units, self.tasks, self.bar, self.points, *(self.actions[i] for i in (4, 6, 7, 8))]:
                 widget.hide()
         self.jump(task)
+        self.rearrange()
         if mode == "report":
             QTimer.singleShot(0, self.report)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        columns = max(2, min(5, (self.width()-24) // 215))
+        self.rearrange()
+
+    def rearrange(self):
+        columns = max(2, min(5, int((self.width()-24) // (215*self.owner.factor))))
+        for idx in range(5):
+            self.grid.setColumnMinimumWidth(idx, round(192*self.owner.factor) if idx < columns else 0)
         if columns != getattr(self, "columns", 0):
             self.columns = columns
             for i, b in enumerate(self.actions):
@@ -153,7 +161,8 @@ class Study(QDialog):
             self.owner.zoom(delta)
         size = self.owner.text_size()
         for field in (self.prompt, self.feedback, self.entry):
-            field.setStyleSheet(f"font-size:{size}px; color:white; background:#000; selection-background-color:#275ca1;")
+            field.setMinimumHeight(max(44, int(size*1.5)+18))
+            field.setStyleSheet(f"font-size:{size}px; {self.owner.field_colors()} selection-background-color:#275ca1;")
         for field in (self.units, self.tasks):
             field.setStyleSheet(f"font-size:{min(24, size)}px;")
 
@@ -430,6 +439,7 @@ class Study(QDialog):
             self.cancelled = True
 
     def stopped(self):
+        QApplication.beep()
         worker, self.worker = self.worker, None
         worker.deleteLater()
         if not self.cancelled:

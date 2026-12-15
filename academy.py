@@ -68,6 +68,8 @@ class Academy(QDialog):
             QCheckBox::indicator:checked { background:#74eade; border:3px solid #416366; }
             QComboBox[keyboardFocus=true]:focus, QCheckBox[keyboardFocus=true]:focus {border:2px solid #ffca60;}
         """)
+        self.setStyleSheet(self.styleSheet().replace("#101b2c", owner.bg).replace("#223651", owner.bg)
+                           .replace("#74eade", owner.fg).replace("color:white", "color:"+owner.fg))
         self.resize(min(620, self.screen().availableGeometry().width()), 480)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 14, 20, 16)
@@ -117,7 +119,7 @@ class Academy(QDialog):
         self.message = Instruction()
         self.message.setWordWrap(True)
         self.message.setTextFormat(Qt.TextFormat.PlainText)
-        self.message.setStyleSheet("color:#a6f1dc")
+        self.message.setStyleSheet("color:"+owner.fg)
         layout.addWidget(self.message)
         layout.addStretch()
         self.narration = QCheckBox("Озвучивать обучение")
@@ -132,7 +134,7 @@ class Academy(QDialog):
         self.next.setObjectName("primary")
         self.next.setDefault(True)
         self.footer = QLabel("F1 · Повторить     Ctrl+Shift+S · Тишина     Esc · Выйти")
-        self.footer.setStyleSheet("color:#b6c8df; font-size:13px")
+        self.footer.setStyleSheet("color:"+owner.fg)
         self.footer.setWordWrap(True)
         layout.addWidget(self.footer)
         for key in ("Ctrl+E", "F8", "Ctrl+R", "F9", "F7", "Ctrl+D", "Ctrl+M", "F2", "Ctrl+L", "F6"):
@@ -401,6 +403,7 @@ class Academy(QDialog):
             self.worker.requestInterruption()
 
     def heard(self):
+        QApplication.beep()
         worker = self.worker
         self.worker = None
         worker.deleteLater()

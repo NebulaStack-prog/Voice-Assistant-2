@@ -1,0 +1,236 @@
+"""Common keyboard layer and display preferences for Nesty windows."""
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
+from PySide6.QtGui import QKeySequence, QColor
+from PySide6.QtWidgets import (QApplication, QWidget, QPushButton, QCheckBox, QComboBox,
+                               QLineEdit, QPlainTextEdit, QDialog, QColorDialog, QVBoxLayout,
+                               QLabel, QMenu, QScrollArea, QSlider, QMessageBox)
+
+COMMON = """Единая справка по клавишам
+Ctrl+F1 – эта справка. Alt+F1 – где я. Shift+F8 – голосовая команда в текущем окне.
+Ctrl+пробел – пауза или продолжение. Ctrl+Shift+R – повтор речи.
+Ctrl+Shift+S – остановить. Ctrl+Shift+M – отключить или включить речь.
+Alt+плюс и Alt+минус – скорость. Ctrl+плюс и Ctrl+минус – размер текста.
+F2 – голоса, профили, цвета и масштаб интерфейса в главном окне.
+Ctrl+Alt+N – новая вкладка. Ctrl+Tab и Ctrl+Shift+Tab – переключение. Ctrl+W – закрыть.
+Ctrl+Z – отменить. Ctrl+Shift+Z – вернуть. Ctrl+F – переменная или поиск по документу.
+Ctrl+Shift+K – удалить строку. Ctrl+Alt+D – дублировать. Alt+вверх и вниз – переместить.
+Alt+влево и вправо – между блоками. Shift+F9 – заменить строку. Ctrl+Alt+H – история переменной.
+В курсе F6 – теория. В документах Alt+вверх и вниз – абзац, Ctrl+PageUp и PageDown – страницы.
+Alt+PageUp и PageDown – заголовки. Ctrl+B – закладка. Ctrl+Shift+B – список закладок.
+Ctrl+O – документ. Ctrl+H в читалке – недавние документы, Ctrl+Shift+Delete – очистить историю.
+"""
+
+
+class FocusIndicator(QObject):
+    keyboard = True
+
+    def mark(self, widget):
+        if isinstance(widget, QWidget) and widget.property("keyboardFocus") != self.keyboard:
+            widget.setProperty("keyboardFocus", self.keyboard)
+            widget.style().unpolish(widget)
+            widget.style().polish(widget)
+            widget.update()
+
+    def eventFilter(self, widget, event):
+        kind = event.type()
+        if kind in (QEvent.Type.MouseButtonPress, QEvent.Type.KeyPress, QEvent.Type.Shortcut):
+            self.keyboard = kind != QEvent.Type.MouseButtonPress
+            self.mark(QApplication.focusWidget())
+        elif kind == QEvent.Type.FocusIn:
+            self.mark(widget)
+        if not isinstance(widget, QWidget):
+            return False
+        if kind == QEvent.Type.Show and isinstance(widget, (QPushButton, QCheckBox, QComboBox,
+                                                           QPlainTextEdit, QSlider, QLineEdit)):
+            if not widget.accessibleName():
+                label = widget.text() if isinstance(widget, (QPushButton, QCheckBox)) else widget.window().windowTitle()
+                widget.setAccessibleName(label.replace("&", "") or "Поле")
+            if not widget.accessibleDescription():
+                widget.setAccessibleDescription(widget.toolTip() or widget.accessibleName())
+        if kind != QEvent.Type.KeyPress:
+            return False
+        window = widget.window()
+        owner = window
+        while owner and not hasattr(owner, "common_action"):
+            owner = owner.parentWidget()
+        if not owner or isinstance(window, QMenu):
+            return False
+        key = QKeySequence(event.keyCombination()).toString()
+        return owner.common_action(key, window)
+
+
+def reflow(dialog):
+    """Allow scrolling if a dialog cannot fit in the available logical desktop."""
+    dialog.ensurePolished()
+    layout = dialog.layout()
+    if not layout:
+        return
+    area = dialog.screen().availableGeometry()
+    width, height = max(220, area.width()-20), max(180, area.height()-50)
+    dialog.resize(min(width, dialog.width()), min(height, dialog.height()))
+    if layout.minimumSize().height() <= height and layout.minimumSize().width() <= width and dialog.minimumWidth() <= width:
+        return
+    focus = dialog.focusWidget()
+    page = QWidget()
+    page.setLayout(layout)
+    page.setMinimumSize(layout.minimumSize().expandedTo(dialog.minimumSize()))
+    dialog.setMinimumSize(220, 180)
+    shell = QVBoxLayout(dialog)
+    shell.setContentsMargins(0, 0, 0, 0)
+    scroll = QScrollArea()
+    scroll.setWidgetResizable(True)
+    scroll.setWidget(page)
+    scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+    shell.addWidget(scroll)
+    dialog.resize(min(dialog.width(), width), min(dialog.height(), height))
+    if focus:
+        focus.setFocus()
+
+
+def run_window(dialog, owner):
+    prior = QApplication.focusWidget()
+    reflow(dialog)
+    try:
+        return dialog.exec()
+    finally:
+        if prior and prior.isVisible() and prior.isEnabled():
+            prior.setFocus()
+
+
+class Access:
+    def common_action(self, key, window):
+        def stop():
+            self.speech.stop()
+        methods = {
+            "Ctrl+F1": lambda: self.help_from(window),
+            "Alt+F1": lambda: self.where(window),
+            "Ctrl+Space": self.speech.pause_resume,
+            "Ctrl+Shift+R": lambda: self.say(self.speech.last),
+            "Ctrl+Shift+S": stop, "Ctrl+Shift+M": self.toggle_silence,
+            "Alt++": lambda: self.speech.faster(10), "Alt+=": lambda: self.speech.faster(10),
+            "Alt+-": lambda: self.speech.faster(-10),
+            "Shift+F8": lambda: self.toggle_voice() if window is self else self.contextual(window),
+        }
+        if key not in methods:
+            return False
+        methods[key]()
+        return True
+
+    def help_from(self, window):
+        from reading import Panel
+        if getattr(window, "help_mode", False):
+            window.text.setFocus()
+            return
+        self.cancel_voice()
+        self.speech.stop()
+        dialog = Panel(self, help_text=self.help_text)
+        dialog.setParent(window, Qt.WindowType.Dialog)
+        run_window(dialog, self)
+        dialog.deleteLater()
+
+    def where(self, window):
+        from studio import describe
+        focus = QApplication.focusWidget()
+        label = focus.accessibleName() if focus else ""
+        if window is self and self.panel.isVisible():
+            try:
+                location = describe(self.editor.toPlainText(), self.python_mode, self.editor.textCursor().blockNumber()+1)
+            except ValueError:
+                location = "Строка " + str(self.editor.textCursor().blockNumber()+1)
+            text = self.windowTitle() + ". " + label + ". " + location
+        elif window is self:
+            text = "Главная. " + label + ". Ctrl+T – курс, Ctrl+E – редактор."
+        else:
+            text = window.windowTitle() + ". " + label
+            if hasattr(window, "task") and hasattr(window.task, "unit"):
+                text += ". " + window.task.unit + ". " + window.task.topic
+            if hasattr(window, "text") and isinstance(window.text, QPlainTextEdit):
+                text += ". Абзац " + str(window.text.textCursor().blockNumber()+1)
+        self.say(text)
+        box = QMessageBox(window)
+        box.setWindowTitle("Где я нахожусь")
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText(text[:800])
+        box.exec()
+        if focus and focus.isVisible():
+            focus.setFocus()
+
+    def init_display(self):
+        self.base_style = self.styleSheet()
+        menu = self.preferences_menu.addMenu("Цвета и масштаб интерфейса")
+        for mode, caption in (("dark", "Тёмная тема"), ("light", "Светлая тема"), ("custom", "Свои цвета")):
+            menu.addAction(caption, lambda checked=False, m=mode: self.change_display(m))
+        for percent in (100, 125, 150, 175, 200):
+            menu.addAction(f"Масштаб {percent}%", lambda checked=False, p=percent: self.change_display(percent=p))
+        self.change_display()
+
+    def change_display(self, mode=None, percent=None):
+        prefs = self.preferences
+        if mode == "custom":
+            fg = QColorDialog.getColor(QColor("#ffffff"), self, "Текст")
+            if not fg.isValid():
+                return
+            bg = QColorDialog.getColor(QColor("#000000"), self, "Фон")
+            if not bg.isValid():
+                return
+            def luminance(color):
+                def linear(x):
+                    return x/12.92 if x <= .04045 else ((x+.055)/1.055)**2.4
+                return sum(k*linear(x) for k, x in zip((.2126, .7152, .0722), color.getRgbF()))
+            a, b = sorted([luminance(fg), luminance(bg)])
+            if (b+.05)/(a+.05) < 4.5:
+                QMessageBox.information(self, "Недостаточно контраста", "Выберите более различимые цвета.")
+                return
+            prefs.setValue("foreground", fg.name())
+            prefs.setValue("background", bg.name())
+        if mode:
+            prefs.setValue("theme", mode)
+        if percent:
+            prefs.setValue("uiScale", percent)
+        self.factor = prefs.value("uiScale", 100, type=int)/100
+        self.theme = prefs.value("theme", "dark", type=str)
+        self.fg, self.bg = "#eef5ff", "#132239"
+        if self.theme == "light":
+            self.fg, self.bg = "#101c32", "#f7faff"
+        elif self.theme == "custom":
+            self.fg, self.bg = prefs.value("foreground", "#ffffff"), prefs.value("background", "#000000")
+        size = round(14*self.factor)
+        extra = f"""
+        QWidget, QMenu, QComboBox, QCheckBox, QPushButton, QLabel {{font-size:{size}px; color:{self.fg};}}
+        QDialog, QMenu, QLineEdit, QSpinBox, QComboBox, QAbstractItemView, QScrollArea, QScrollArea > QWidget > QWidget {{background:{self.bg}; color:{self.fg};}}
+        QMenu::item {{padding:4px 12px;}} QMenu {{ menu-scrollable: 1; }}
+        QMenu::item:selected, QComboBox QAbstractItemView::item:selected {{color:white; background:#245692;}}
+        QPushButton:focus[keyboardFocus=true], QCheckBox[keyboardFocus=true]:focus, QComboBox[keyboardFocus=true]:focus, QLineEdit[keyboardFocus=true]:focus {{border:2px solid #ee9e14;}}
+        """.replace(":focus[keyboardFocus=true]", "[keyboardFocus=true]:focus")
+        if self.theme != "dark":
+            extra += f"""QPushButton, QPushButton:hover {{color:{self.fg};background:{self.bg};border:2px solid {self.fg};}}
+                       QPushButton#primary {{background:{self.fg}; color:{self.bg};}}
+                       QLabel#brand {{color:{self.fg};}}"""
+        self.setStyleSheet(self.base_style + extra)
+        for b in self.findChildren(QPushButton, "tool"):
+            side = round(34*self.factor)
+            b.setFixedSize(side, side)
+            b.setIconSize(b.size()*.55)
+        if self.factor > 1:
+            self.setFixedSize(self.screen().availableGeometry().size())
+            self.move(self.screen().availableGeometry().topLeft())
+        self.apply_access()
+        if self.width() < 390*self.factor or self.height() < 370*self.factor:
+            if not hasattr(self, "small_scroll"):
+                content = QWidget()
+                content.setLayout(self.layout())
+                scroll = QScrollArea()
+                scroll.setWidgetResizable(True)
+                scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+                scroll.setWidget(content)
+                shell = QVBoxLayout(self)
+                shell.setContentsMargins(0, 0, 0, 0)
+                shell.addWidget(scroll)
+                self.small_scroll = scroll
+            self.small_scroll.widget().setMinimumSize(round(400*self.factor), round(390*self.factor))
+        self.update()
+
+    def field_colors(self):
+        if self.contrast.isChecked() or self.theme == "dark":
+            return "background:black; color:white;"
+        return f"background:{self.bg};color:{self.fg};"

@@ -3,7 +3,7 @@ from zipfile import ZipFile
 
 from PySide6.QtCore import QThread, Signal, Qt
 from PySide6.QtGui import QShortcut, QKeySequence
-from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
+from PySide6.QtWidgets import (QApplication, QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
                                QPlainTextEdit, QFileDialog, QMessageBox)
 
 from voice import Listener
@@ -64,9 +64,10 @@ class Panel(QDialog):
         super().__init__(owner)
         self.owner = owner
         self.live = live
+        self.help_mode = bool(help_text)
         self.worker = None
         self.setWindowTitle("Субтитры" if live else "Справка" if help_text else "Чтение документов")
-        self.setStyleSheet("QDialog {background:#142237; color:white;}")
+        self.setStyleSheet(f"QDialog {{background:{owner.bg}; color:{owner.fg};}}")
         self.resize(580, 420)
         layout = QVBoxLayout(self)
         self.status = QLabel("Микрофон выключен" if live else self.windowTitle())
@@ -105,7 +106,7 @@ class Panel(QDialog):
     def scale(self, delta):
         if delta is not None:
             self.owner.zoom(delta)
-        self.text.setStyleSheet(f"font-size:{self.owner.text_size()}px; background:black; color:white")
+        self.text.setStyleSheet(f"font-size:{self.owner.text_size()}px; {self.owner.field_colors()}")
 
     def add(self, label, key, action):
         button = QPushButton(f"{label} · {key}")
@@ -155,6 +156,7 @@ class Panel(QDialog):
         self.worker.start()
 
     def started(self):
+        QApplication.beep()
         self.status.setText("Микрофон включён · последние 1000 фраз")
 
     def receive(self, text, final):
@@ -164,6 +166,7 @@ class Panel(QDialog):
 
     def finished_work(self):
         if self.live:
+            QApplication.beep()
             self.status.setText(self.worker.message)
             self.toggle.setText("Начать · F8")
             self.toggle.setEnabled(True)
