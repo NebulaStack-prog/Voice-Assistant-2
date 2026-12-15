@@ -1,12 +1,11 @@
 """Accessible, non-destructive course workspace with local practice and self-check."""
-from datetime import date
 import random
 from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QGridLayout, QHBoxLayout,
                                QLabel, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
-                               QVBoxLayout)
-from curriculum import COURSE, Progress
+                               QSizePolicy, QVBoxLayout)
+from curriculum import COURSE, BY_KEY, Progress
 from dictation import tokens
 from engine import spoken_code
 from voice import Listener
@@ -31,6 +30,7 @@ class Study(QDialog):
         self.exam = []
         self.answers = []
         self.exam_finished = False
+        self.setSizeGripEnabled(True)
         self.setWindowTitle("Nesty · Курс информатики и программирования")
         self.setStyleSheet("""
             QDialog {background:#0d192b;}
@@ -91,6 +91,8 @@ class Study(QDialog):
             caption = {"Ctrl+Return": "Ctrl+Enter", "Ctrl+Right": "Ctrl+→"}.get(key, key)
             b = QPushButton(f"{label} · {caption}")
             b.setAutoDefault(False)
+            b.setAccessibleName(b.text())
+            b.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
             if not self.actions:
                 b.setObjectName("primary")
             b.clicked.connect(fn)
@@ -105,9 +107,12 @@ class Study(QDialog):
                         ("Ctrl+0", lambda: self.scale(0)), ("Ctrl+Shift+M", self.mute)]:
             QShortcut(QKeySequence(key), self, activated=fn)
         self.scale(None)
-        self.units.currentIndexChanged.connect(self.section)
-        self.tasks.currentIndexChanged.connect(self.select)
+        self.units.activated.connect(self.section)
+        self.tasks.activated.connect(self.select)
         task = self.progress.recommend()
+        last = BY_KEY.get(owner.preferences.value("course/last", "", type=str))
+        if last and not self.progress.state(last)[4]:
+            task = last
         if mode == "type":
             task = next((t for t in COURSE if t.kind == "type" and not self.progress.state(t)[4]), COURSE[-9])
         self.jump(task)
@@ -116,7 +121,7 @@ class Study(QDialog):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        columns = 5 if self.width() >= 930 else 4 if self.width() >= 755 else 3 if self.width() >= 570 else 2
+        columns = max(2, min(5, (self.width()-24) // 215))
         if columns != getattr(self, "columns", 0):
             self.columns = columns
             for i, b in enumerate(self.actions):
@@ -148,6 +153,8 @@ class Study(QDialog):
         if self.task and not self.passed:
             self.drafts[self.task.key] = self.entry.toPlainText()
         self.task = task
+        if not self.exam:
+            self.owner.preferences.setValue("course/last", task.key)
         self.passed = False
         self.hints = 0
         self.group = self.exam or [t for t in COURSE if t.unit == task.unit]
@@ -175,6 +182,7 @@ class Study(QDialog):
         self.entry.setAccessibleDescription(text)
         self.feedback.setPlainText("F1 повторить. Alt+3 к заданию, Alt+4 к ответу. Ctrl+Enter проверить. Ctrl+Shift+S тишина.")
         self.actions[0].setText("Проверить · Ctrl+Enter")
+        self.actions[0].setAccessibleName(self.actions[0].text())
         self.actions[3].setEnabled(task.kind in ("short", "predict"))
         self.actions[5].setEnabled(bool(task.source) and task.kind != "type" and not self.exam)
         self.entry.setFocus()
@@ -211,6 +219,7 @@ class Study(QDialog):
 
     def notify(self, message):
         self.feedback.setPlainText(message)
+        self.feedback.setAccessibleDescription(message)
         self.feedback.setFocus()
         if self.owner.narrate.isChecked():
             self.read_feedback()
@@ -244,6 +253,7 @@ class Study(QDialog):
             self.assisted.discard(self.task.key)
             self.tasks.setItemText(self.tasks.currentIndex(), f"{self.tasks.currentIndex()+1}. {self.task.topic} · выполнено")
             self.actions[0].setText("Далее · Ctrl+Enter")
+            self.actions[0].setAccessibleName(self.actions[0].text())
             self.notify("Верно! " + ("Получено 10 очков. " if first else "Повторение пройдено. ") +
                         why + " Ctrl+Enter — дальше.")
         else:
@@ -273,7 +283,8 @@ class Study(QDialog):
 
     def report(self):
         if not self.exam:
-            self.notify(self.progress.summary())
+            score = self.owner.preferences.value("exam/score", -1, type=int)
+            self.notify(self.progress.summary() + (f"\nСамопроверка — {score} из 7." if score >= 0 else ""))
 
     def practice(self):
         if not self.exam:
@@ -304,6 +315,7 @@ class Study(QDialog):
         for w in [self.units, self.tasks, *(self.actions[i] for i in (1, 4, 6, 7))]:
             w.setEnabled(not self.exam)
         self.actions[8].setText("К курсу · Ctrl+K" if self.exam else "Экзамен · Ctrl+K")
+        self.actions[8].setAccessibleName(self.actions[8].text())
         self.heading.setText("Самопроверка" if self.exam else "NESTY   /   Практика")
 
     def finish_exam(self):
