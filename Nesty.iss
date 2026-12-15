@@ -25,12 +25,15 @@ Source: "dist\NESTY\_internal\vosk-model-small-ru-0.22\*"; DestDir: "{app}\_inte
 Source: "install_voice.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Source: "README.md"; DestDir: "{app}"; DestName: "Nesty.txt"; Flags: ignoreversion
 
+Source: "lessons\*.json"; DestDir: "{app}\lessons"; Flags: ignoreversion
+
 [Tasks]
 Name: "desktop"; Description: "Создать ярлык на рабочем столе"
 Name: "microphone"; Description: "Установить русскую модель Vosk для голосовых команд и субтитров"
 
 [Icons]
 Name: "{group}\Nesty"; Filename: "{app}\NESTY.exe"; WorkingDir: "{app}"
+Name: "{group}\Практические задания"; Filename: "{app}\lessons"
 Name: "{group}\Инструкция"; Filename: "{app}\Nesty.txt"
 Name: "{group}\Установить голос Ирина (нужен Python 3.12 и интернет)"; Filename: "{app}\install_voice.cmd"; WorkingDir: "{app}"
 Name: "{autodesktop}\Nesty"; Filename: "{app}\NESTY.exe"; WorkingDir: "{app}"; Tasks: desktop

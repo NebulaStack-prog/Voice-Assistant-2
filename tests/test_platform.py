@@ -226,3 +226,26 @@ class PlatformTests(unittest.TestCase):
         self.assertTrue(self.w.editor.document().isModified())
         self.w.recovery.setChecked(False)
         self.assertFalse(self.store.contains("draft/source"))
+
+    def test_classroom(self):
+        from assignments import make_assignment, parse_assignment
+        data = make_assignment("x *= 3\nprint x", False, "Утройте x", ["0", "1", "5"])
+        task = parse_assignment(data)
+        d = self.dialog(task)
+        self.assertTrue(d.custom)
+        self.assertNotIn("x *=", d.entry.toPlainText())
+        d.check()
+        self.assertIn("ожидалось", d.feedback.toPlainText())
+        d.entry.setPlainText("print x * 3")
+        d.check()
+        self.assertIn("Верно", d.feedback.toPlainText())
+        self.assertFalse(d.progress.records)
+
+    def test_classroom_files(self):
+        from pathlib import Path
+        from assignments import parse_assignment
+        for path in (Path(__file__).resolve().parents[1] / "lessons").glob("*.json"):
+            self.assertGreaterEqual(len(parse_assignment(path.read_bytes()).cases), 2)
+        for data in [b"{}", b"[", b" " * 16001, b'{"language":"Python","question":"q","cases":[[0,1],[0,2]]}']:
+            with self.assertRaises(ValueError):
+                parse_assignment(data)

@@ -47,12 +47,14 @@ from PySide6.QtWidgets import (
 
 from engine import Bandit, run, spoken_code
 from study import Study
+import assignments
 from studio import Replay, change_text, describe, hint, python_phrase, translate
 from speech import Speech, Tone, available
 from reading import Panel
 from academy import Academy
 
 HELP = """Nesty · Справка
+Ctrl+Alt+O — открыть задание преподавателя. Создание задания и экспорт прогресса — в меню F2.
 Ctrl+T — курс, Ctrl+Y — тренажёр печати, Ctrl+P — прогресс.
 В курсе Alt+1 и Alt+2 выбирают раздел и задание. Alt+3 — текст, Alt+4 — ответ, Alt+5 — результат.
 Ctrl+Enter — проверить или продолжить. F3 — подсказка, повторно — решение.
@@ -304,6 +306,7 @@ class Window(QWidget):
             ("Shift+F7", self.reset_debug),
             ("F2", self.settings),
             ("Ctrl+T", self.study),
+            ("Ctrl+Alt+O", lambda: assignments.load(self)),
             ("Ctrl+P", lambda: self.study("report")),
             ("Ctrl+Y", lambda: self.study("type")),
             ("Ctrl+Shift+M", self.toggle_silence),
@@ -415,6 +418,10 @@ class Window(QWidget):
         self.preferences_menu.addAction("Голосовые команды · F1", self.voice_help)
         self.preferences_menu.addAction("Документы · Ctrl+D", lambda: self.show_panel())
         self.preferences_menu.addAction("Субтитры · Ctrl+M", lambda: self.show_panel(True))
+        classroom = self.preferences_menu.addMenu("Класс")
+        classroom.addAction("Открыть задание · Ctrl+Alt+O", lambda: assignments.load(self))
+        classroom.addAction("Создать задание из кода", lambda: assignments.create(self))
+        classroom.addAction("Сохранить отчёт о прогрессе", lambda: assignments.export_progress(self))
         profiles = self.preferences_menu.addMenu("Профиль доступности")
         for label, mode in [("Экранный диктор", "reader"), ("Голос Nesty", "voice"),
                             ("Крупный контрастный текст", "large"), ("Обычный", "default")]:

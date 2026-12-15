@@ -5,7 +5,7 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QGridLayout, QHBoxLayout,
                                QLabel, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
                                QSizePolicy, QVBoxLayout)
-from curriculum import COURSE, BY_KEY, Progress
+from curriculum import COURSE, BY_KEY, Progress, Task
 from dictation import tokens
 from engine import spoken_code
 from voice import Listener
@@ -23,6 +23,7 @@ class Study(QDialog):
     def __init__(self, owner, mode="continue"):
         super().__init__(owner)
         self.owner = owner
+        self.custom = isinstance(mode, Task)
         self.progress = Progress(owner.preferences)
         self.worker = self.task = None
         self.drafts = {}
@@ -30,7 +31,7 @@ class Study(QDialog):
         self.exam = []
         self.answers = []
         self.exam_finished = False
-        self.setSizeGripEnabled(True)
+        self.setMinimumSize(400, 460)
         self.setWindowTitle("Nesty · Курс информатики и программирования")
         self.setStyleSheet("""
             QDialog {background:#0d192b;}
@@ -44,7 +45,8 @@ class Study(QDialog):
         area = self.screen().availableGeometry()
         self.resize(min(880, area.width()-24), min(760, area.height()-48))
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 12, 16, 12)
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(4)
         top = QHBoxLayout()
         self.heading = QLabel("NESTY   /   Практика")
         self.heading.setObjectName("heading")
@@ -63,6 +65,7 @@ class Study(QDialog):
         self.tasks = QComboBox()
         for box, name in [(self.units, "Раздел курса, Alt+1"), (self.tasks, "Задание, Alt+2")]:
             box.setAccessibleName(name)
+            box.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
             box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             box.setMinimumContentsLength(8)
             layout.addWidget(box)
@@ -80,6 +83,7 @@ class Study(QDialog):
             field.setMinimumHeight(44)
             layout.addWidget(field, stretch)
         self.grid = QGridLayout()
+        self.grid.setSpacing(4)
         layout.addLayout(self.grid)
         self.actions = []
         for label, key, fn in [
@@ -92,6 +96,7 @@ class Study(QDialog):
             b = QPushButton(f"{label} · {caption}")
             b.setAutoDefault(False)
             b.setAccessibleName(b.text())
+            b.setMinimumWidth(32)
             b.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
             if not self.actions:
                 b.setObjectName("primary")
@@ -115,6 +120,12 @@ class Study(QDialog):
             task = last
         if mode == "type":
             task = next((t for t in COURSE if t.kind == "type" and not self.progress.state(t)[4]), COURSE[-9])
+        if self.custom:
+            task = mode
+            self.units.addItem(task.unit)
+            self.heading.setText("Задание класса")
+            for widget in [self.units, self.tasks, self.bar, self.points, *(self.actions[i] for i in (4, 6, 7, 8))]:
+                widget.hide()
         self.jump(task)
         if mode == "report":
             QTimer.singleShot(0, self.report)
@@ -125,6 +136,7 @@ class Study(QDialog):
         if columns != getattr(self, "columns", 0):
             self.columns = columns
             for i, b in enumerate(self.actions):
+                b.setToolTip(b.accessibleName())
                 self.grid.removeWidget(b)
                 self.grid.addWidget(b, i // columns, i % columns)
 
@@ -153,11 +165,11 @@ class Study(QDialog):
         if self.task and not self.passed:
             self.drafts[self.task.key] = self.entry.toPlainText()
         self.task = task
-        if not self.exam:
+        if not self.exam and not self.custom:
             self.owner.preferences.setValue("course/last", task.key)
         self.passed = False
         self.hints = 0
-        self.group = self.exam or [t for t in COURSE if t.unit == task.unit]
+        self.group = [task] if self.custom else self.exam or [t for t in COURSE if t.unit == task.unit]
         self.units.blockSignals(True)
         self.units.setCurrentText(task.unit)
         self.units.blockSignals(False)
@@ -243,6 +255,9 @@ class Study(QDialog):
             else:
                 self.jump(self.exam[len(self.answers)])
             return
+        if self.custom:
+            self.notify(("Верно! " if correct else "") + why + " Alt+4 — к решению.")
+            return
         first = not self.progress.state(self.task)[4]
         self.progress.record(self.task, correct, self.task.key in self.assisted)
         self.update_stats()
@@ -263,7 +278,7 @@ class Study(QDialog):
                 self.entry.selectAll()
 
     def advance(self):
-        if self.exam or self.worker:
+        if self.custom or self.exam or self.worker:
             return
         index = COURSE.index(self.task)
         if index + 1 == len(COURSE):
@@ -276,22 +291,24 @@ class Study(QDialog):
             return
         self.hints += 1
         self.assisted.add(self.task.key)
-        if self.hints == 1:
+        if self.custom:
+            self.notify(self.task.hint)
+        elif self.hints == 1:
             self.notify(self.task.hint + " Alt+4 — к ответу. Ещё раз F3 — пример решения.")
         else:
             self.notify("Пример решения.\n" + self.task.solution.split("|")[0])
 
     def report(self):
-        if not self.exam:
+        if not self.exam and not self.custom:
             score = self.owner.preferences.value("exam/score", -1, type=int)
             self.notify(self.progress.summary() + (f"\nСамопроверка — {score} из 7." if score >= 0 else ""))
 
     def practice(self):
-        if not self.exam:
+        if not self.exam and not self.custom:
             self.jump(self.progress.recommend())
 
     def exam_mode(self):
-        if self.worker:
+        if self.worker or self.custom:
             return
         if self.exam:
             if not self.exam_finished and QMessageBox.question(
