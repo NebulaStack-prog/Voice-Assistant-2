@@ -5,7 +5,7 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QGridLayout, QHBoxLayout,
                                QLabel, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
                                QSizePolicy, QVBoxLayout)
-from curriculum import COURSE, BY_KEY, Progress, Task
+from curriculum import CATALOG as COURSE, INDEX as BY_KEY, Progress, explanation, Task
 from dictation import tokens
 from engine import spoken_code
 from answers import judge
@@ -28,8 +28,12 @@ class Study(QDialog):
         self.custom = isinstance(mode, Task)
         self.progress = Progress(owner.preferences)
         self.worker = self.task = None
-        self.drafts = {}
-        self.assisted = set()
+        self.drafts = {t.key: owner.preferences.value("answers/"+t.key, "", type=str)
+                       for t in COURSE if owner.preferences.contains("answers/"+t.key)}
+        self.assisted = {t.key for t in COURSE if owner.preferences.contains("assisted/"+t.key)}
+        self.save_timer = QTimer(self, singleShot=True, interval=500)
+        self.save_timer.timeout.connect(self.persist)
+
         self.exam = []
         self.answers = []
         self.exam_finished = False
@@ -77,6 +81,7 @@ class Study(QDialog):
         self.entry = Answer()
         self.entry.single = True
         self.entry.submit = self.check
+        self.entry.textChanged.connect(lambda: self.save_timer.start())
         self.feedback = QPlainTextEdit()
         self.feedback.setAccessibleName("Результат проверки, Alt+5")
         self.feedback.setReadOnly(True)
@@ -113,6 +118,7 @@ class Study(QDialog):
                         ("Ctrl++", lambda: self.scale(1)), ("Ctrl+-", lambda: self.scale(-1)),
                         ("Ctrl+0", lambda: self.scale(0)), ("Ctrl+Shift+M", self.mute)]:
             QShortcut(QKeySequence(key), self, activated=fn)
+        QShortcut(QKeySequence("F6"), self, activated=self.theory)
         self.scale(None)
         self.units.activated.connect(self.section)
         self.tasks.activated.connect(self.select)
@@ -162,7 +168,24 @@ class Study(QDialog):
         if index >= 0:
             self.jump(self.group[index])
 
+    def persist(self):
+        self.save_timer.stop()
+        if self.exam or self.custom or not self.task:
+            return
+        prefs = self.owner.preferences
+        key = self.task.key
+        if not self.passed and (self.entry.document().isModified() or self.entry.toPlainText() != (self.task.source if self.task.kind == "program" else "")):
+            prefs.setValue("answers/"+key, self.entry.toPlainText()[:50000])
+        if key in self.assisted:
+            prefs.setValue("assisted/"+key, True)
+        prefs.sync()
+
+    def theory(self):
+        if not self.exam:
+            self.notify(self.task.lesson)
+
     def jump(self, task):
+        self.persist()
         self.cancel()
         if self.task and not self.passed:
             self.drafts[self.task.key] = self.entry.toPlainText()
@@ -187,6 +210,7 @@ class Study(QDialog):
         self.entry.single = not program
         self.entry.setReadOnly(False)
         self.entry.setPlainText(self.drafts.get(task.key, task.source if program else ""))
+        self.entry.document().setModified(False)
         self.entry.setAccessibleName("Исправьте код, Ctrl+Enter проверить" if program else "Ответ, Enter проверить")
         self.entry.setPlaceholderText("Ваш ответ · Enter для проверки" if not program else "Введите программу")
         instruction = "Переменная x уже задана. Исправьте код." if program else ""
@@ -198,7 +222,7 @@ class Study(QDialog):
         self.prompt.setPlainText(text)
         self.entry.setAccessibleDescription(text)
         self.feedback.setAccessibleDescription("")
-        self.feedback.setPlainText("F1 повторить. Alt+3 к заданию, Alt+4 к ответу. Ctrl+Enter проверить. Ctrl+Shift+S тишина.")
+        self.feedback.setPlainText("F1 повторить. F6 теория. Alt+3 к заданию, Alt+4 к ответу. Ctrl+Enter проверить. Ctrl+Shift+S тишина.")
         self.actions[0].setText("Проверить · Ctrl+Enter")
         self.actions[0].setAccessibleName(self.actions[0].text())
         self.actions[3].setEnabled(task.kind in ("short", "predict"))
@@ -280,12 +304,14 @@ class Study(QDialog):
             self.passed = True
             self.entry.setReadOnly(True)
             self.drafts.pop(self.task.key, None)
+            self.owner.preferences.remove("answers/"+self.task.key)
+            self.owner.preferences.remove("assisted/"+self.task.key)
             self.assisted.discard(self.task.key)
             self.tasks.setItemText(self.tasks.currentIndex(), f"{self.tasks.currentIndex()+1}. {self.task.topic} · выполнено")
             self.actions[0].setText("Далее · Ctrl+Enter")
             self.actions[0].setAccessibleName(self.actions[0].text())
             self.notify("Верно! " + ("Получено 10 очков. " if first else "Повторение пройдено. ") +
-                        why + " Ctrl+Enter — дальше.")
+                        why + " " + explanation(self.task) + " Ctrl+Enter – дальше.")
         else:
             self.assisted.add(self.task.key)
             self.notify((why or "Пока не получилось.") + " F3 — подсказка. Alt+4 — исправить ответ.")
@@ -337,10 +363,11 @@ class Study(QDialog):
         else:
             if not self.passed:
                 self.drafts[self.task.key] = self.entry.toPlainText()
+            self.persist()
             self.before_exam = self.task
             self.saved_drafts, self.drafts = self.drafts, {}
             self.exam = [random.choice([t for t in COURSE if t.unit == u])
-                         for u in dict.fromkeys(t.unit for t in COURSE)]
+                         for u in random.sample(list(dict.fromkeys(t.unit for t in COURSE)), 7)]
             self.answers = []
             self.passed = True
             self.jump(self.exam[0])
@@ -420,8 +447,10 @@ class Study(QDialog):
             self.cancel()
 
     def done(self, result):
+        self.persist()
         self.cancel()
         if self.worker:
             self.worker.wait()
+        self.save_timer.stop()
         self.owner.speech.stop()
         super().done(result)

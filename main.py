@@ -47,6 +47,7 @@ from PySide6.QtWidgets import (
 
 from engine import Bandit, run, spoken_code
 from study import Study
+from profiles import Profiles
 import assignments
 from studio import narrate_source, Replay, change_text, describe, hint, python_phrase, translate
 from speech import Speech, Tone, available
@@ -207,6 +208,7 @@ class Window(QWidget):
         self.preferences = (
             preferences if preferences is not None else QSettings("NESTIMS", "Nesty")
         )
+        self.preferences = Profiles(self.preferences)
         self.agent = Bandit()
         self.pending = None
         self.tone = Tone(self)
@@ -422,6 +424,7 @@ class Window(QWidget):
         self.preferences_menu.addAction("Голосовые команды · F1", self.voice_help)
         self.preferences_menu.addAction("Документы · Ctrl+D", lambda: self.show_panel())
         self.preferences_menu.addAction("Субтитры · Ctrl+M", lambda: self.show_panel(True))
+        self.preferences_menu.addAction("Профили учеников", lambda: self.preferences.choose(self))
         classroom = self.preferences_menu.addMenu("Класс")
         classroom.addAction("Открыть задание · Ctrl+Alt+O", lambda: assignments.load(self))
         classroom.addAction("Создать задание из кода", lambda: assignments.create(self))
@@ -1203,7 +1206,7 @@ if __name__ == "__main__":
         import defusedxml.ElementTree
         for mode in ("command", "dictate", "captions"):
             decoder(16000, mode)
-        from curriculum import COURSE
+        from curriculum import CATALOG as COURSE
         if not all(t.assess(t.solution.split("|")[0])[0] for t in COURSE):
             sys.exit(1)
         if run("x = 5\nprint(x)", True) != "5":

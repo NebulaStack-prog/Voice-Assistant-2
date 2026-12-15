@@ -4,7 +4,8 @@ from datetime import date
 import json
 import re
 
-from engine import run
+from engine import run, trace
+from modules import extra_tasks
 from answers import judge
 
 
@@ -234,7 +235,9 @@ def build():
 
 
 COURSE = build()
+CATALOG = COURSE + tuple(extra_tasks(Task))
 BY_KEY = {t.key: t for t in COURSE}
+INDEX = {t.key: t for t in CATALOG}
 
 
 class Progress:
@@ -242,7 +245,7 @@ class Progress:
     def __init__(self, settings):
         self.settings = settings
         self.records = {}
-        for task in COURSE:
+        for task in CATALOG:
             try:
                 record = json.loads(settings.value("study/" + task.key, "null"))
                 if isinstance(record, list) and len(record) == 5 and all(type(n) is int and n >= 0 for n in record):
@@ -269,30 +272,69 @@ class Progress:
         row = [tries + 1, hits + int(correct and not helped), level, due, first]
         self.records[task.key] = row
         self.settings.setValue("study/" + task.key, json.dumps(row))
+        if not correct:
+            key = "mistakes/" + task.key
+            self.settings.setValue(key, self.settings.value(key, 0, type=int)+1)
+        events = json.loads(self.settings.value("activity/recent", "[]"))
+        label = "с подсказкой" if helped else "самостоятельно"
+        events.append([day, task.key, label if correct else "ошибка"])
+        self.settings.setValue("activity/recent", json.dumps(events[-100:]))
         self.settings.sync()
 
     def weakness(self, task):
-        related = [self.state(t) for t in COURSE if (t.unit, t.topic) == (task.unit, task.topic)]
+        related = [self.state(t) for t in CATALOG if t.unit == task.unit and (t.topic == task.topic or t.key.startswith("more-"))]
         return (sum(r[1] for r in related) + 1) / (sum(r[0] for r in related) + 2)
 
     def recommend(self, today=None):
         day = today or date.today().toordinal()
-        due = [t for t in COURSE if 0 < self.state(t)[3] <= day]
+        due = [t for t in CATALOG if 0 < self.state(t)[3] <= day]
         if due:
             return min(due, key=self.weakness)
-        return next((t for t in COURSE if not self.state(t)[4]), min(COURSE, key=lambda t: self.state(t)[3]))
+        return next((t for t in CATALOG if not self.state(t)[4]), min(CATALOG, key=lambda t: self.state(t)[3]))
 
     def summary(self):
         day = date.today().toordinal()
         done = sum(bool(r[4]) for r in self.records.values())
         new = sum(r[4] == day for r in self.records.values())
-        sections = [f"Пройдено {done} из {len(COURSE)}   ·   {done * 10} очков",
+        sections = [f"Пройдено {done} из {len(CATALOG)}   ·   {done * 10} очков",
                     f"Новых решений сегодня — {new}. Цель — 3. Без ограничения времени.",
                     f"К повторению — {sum(0 < r[3] <= day for r in self.records.values())}."]
-        for unit in dict.fromkeys(t.unit for t in COURSE):
-            rows = [self.state(t) for t in COURSE if t.unit == unit]
+        for unit in dict.fromkeys(t.unit for t in CATALOG):
+            rows = [self.state(t) for t in CATALOG if t.unit == unit]
             completed = sum(bool(r[4]) for r in rows)
             sections.append(f"{unit}. {completed} из {len(rows)}" + (" · Раздел освоен!" if completed == len(rows) else ""))
         practice = self.recommend()
         sections.append(f"Рекомендация — {practice.unit}, {practice.topic}.")
+        hits = sum(r[1] for r in self.records.values())
+        sections.insert(1, f"Уровень {done//10+1}. Самостоятельных решений – {hits}.")
+        sections.insert(2, sections.pop())
+        topics = {}
+        mistakes = {}
+        for t in CATALOG:
+            name = t.unit + (" · " + t.topic if not t.key.startswith("more-") else "")
+            topics.setdefault(name, []).append(bool(self.state(t)[4]))
+            mistakes[name] = mistakes.get(name, 0) + self.settings.value("mistakes/"+t.key, 0, type=int)
+        sections += ["Частые ошибки"] + [f"{name} – {n}" for name, n in sorted(
+            mistakes.items(), key=lambda row: -row[1])[:5] if n]
+        sections += ["Освоение тем"] + [f"{name} – {round(100*sum(values)/len(values))}%"
+                                         for name, values in topics.items()]
+        sections.append("История последних ста попыток")
+        for day, key, label in reversed(json.loads(self.settings.value("activity/recent", "[]"))):
+            if key in INDEX:
+                t = INDEX[key]
+                sections.append(f"{date.fromordinal(day):%d.%m.%Y} · {t.unit}, {t.topic} · {label}")
         return "\n".join(sections)
+
+
+def explanation(task):
+    if task.kind == "predict":
+        lines = []
+        for n, env, out, event in trace(task.source, task.python):
+            state = ", ".join(f"{k} = {v}" for k, v in env.items())
+            lines.append(f"Строка {n}. {event} {state}")
+        return "\n".join(lines + ["Вывод " + task.solution])
+    if task.kind == "program":
+        return task.hint + " " + ". ".join(f"При x = {x} получили {y}" for x, y in task.cases)
+    if task.kind == "type":
+        return f"Совпали все символы. Длина строки с пробелами – {len(task.solution)}."
+    return task.hint + " Ответ – " + task.solution.split("|")[0]
