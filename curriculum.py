@@ -22,6 +22,7 @@ class Task:
     source: str = ""
     python: bool = False
     cases: tuple = ()
+    hints: tuple | None = None
 
     def assess(self, text):
         if not text.strip():
@@ -323,6 +324,9 @@ class Progress:
             if key in INDEX:
                 t = INDEX[key]
                 sections.append(f"{date.fromordinal(day):%d.%m.%Y} · {t.unit}, {t.topic} · {label}")
+        activity = json.loads(self.settings.value("activity/class", "[]"))
+        if activity:
+            sections.extend(["Задания преподавателя", *activity])
         return "\n".join(sections)
 
 

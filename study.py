@@ -25,6 +25,9 @@ class Study(QDialog):
     def __init__(self, owner, mode="continue"):
         super().__init__(owner)
         self.owner = owner
+        self.collection = mode if isinstance(mode, list) else []
+        if self.collection:
+            mode = self.collection[0]
         self.custom = isinstance(mode, Task)
         self.progress = Progress(owner.preferences)
         self.worker = self.task = None
@@ -136,6 +139,13 @@ class Study(QDialog):
             self.heading.setText("Задание класса")
             for widget in [self.units, self.tasks, self.bar, self.points, *(self.actions[i] for i in (4, 6, 7, 8))]:
                 widget.hide()
+        if self.collection:
+            self.tasks.show()
+            self.actions[4].show()
+            self.heading.setText(task.unit[:28])
+            for item in self.collection:
+                if owner.preferences.contains("answers/"+item.key):
+                    self.drafts[item.key] = owner.preferences.value("answers/"+item.key, "", type=str)
         self.jump(task)
         self.rearrange()
         if mode == "report":
@@ -179,7 +189,7 @@ class Study(QDialog):
 
     def persist(self):
         self.save_timer.stop()
-        if self.exam or self.custom or not self.task:
+        if self.exam or (self.custom and not self.collection) or not self.task:
             return
         prefs = self.owner.preferences
         key = self.task.key
@@ -203,7 +213,7 @@ class Study(QDialog):
             self.owner.preferences.setValue("course/last", task.key)
         self.passed = False
         self.hints = 0
-        self.group = [task] if self.custom else self.exam or [t for t in COURSE if t.unit == task.unit]
+        self.group = (self.collection or [task]) if self.custom else self.exam or [t for t in COURSE if t.unit == task.unit]
         self.units.blockSignals(True)
         self.units.setCurrentText(task.unit)
         self.units.blockSignals(False)
@@ -304,6 +314,8 @@ class Study(QDialog):
                 self.jump(self.exam[len(self.answers)])
             return
         if self.custom:
+            from courses import note
+            note(self.owner.preferences, self.task, correct, why)
             self.notify(("Верно! " if correct else "") + why + " Alt+4 — к решению.")
             return
         first = not self.progress.state(self.task)[4]
@@ -328,6 +340,13 @@ class Study(QDialog):
                 self.entry.selectAll()
 
     def advance(self):
+        if self.collection and not self.worker:
+            index = self.collection.index(self.task)
+            if index + 1 == len(self.collection):
+                self.notify("Конец сборника. Для повтора выберите урок в списке.")
+            else:
+                self.jump(self.collection[index+1])
+            return
         if self.custom or self.exam or self.worker:
             return
         index = COURSE.index(self.task)
@@ -342,7 +361,8 @@ class Study(QDialog):
         self.hints += 1
         self.assisted.add(self.task.key)
         if self.custom:
-            self.notify(self.task.hint)
+            hints = self.task.hints if self.task.hints is not None else (self.task.hint,)
+            self.notify(hints[self.hints-1] if self.hints <= len(hints) else "Подсказок больше нет.")
         elif self.hints == 1:
             self.notify(self.task.hint + " Alt+4 — к ответу. Ещё раз F3 — пример решения.")
         else:

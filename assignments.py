@@ -63,6 +63,7 @@ def save(owner, data, name):
         QMessageBox.warning(owner, "Не удалось записать файл", target.errorString())
     else:
         owner.pose("happy", "Сохранено")
+        return True
 
 
 def export_progress(owner):
@@ -87,12 +88,5 @@ def create(owner):
 
 
 def load(owner):
-    path, _ = QFileDialog.getOpenFileName(owner, "Задание преподавателя", "", "Задание (*.json)")
-    if path:
-        try:
-            with Path(path).open("rb") as stream:
-                task = parse_assignment(stream.read(16001))
-        except (ValueError, OSError) as exc:
-            QMessageBox.warning(owner, "Не удалось открыть задание", str(exc))
-            return
-        owner.study(task)
+    from courses import open_course
+    open_course(owner)

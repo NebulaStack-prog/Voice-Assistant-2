@@ -49,6 +49,7 @@ from engine import Bandit, run, spoken_code
 from study import Study
 from profiles import Profiles
 import assignments
+import courses
 from studio import narrate_source, Replay, change_text, describe, hint, python_phrase, translate
 from speech import Speech, Tone, available
 from reading import Panel
@@ -420,7 +421,15 @@ class Window(Workspace, Commands, Access, QWidget):
         self.preferences_menu.addAction("Профили учеников", lambda: self.preferences.choose(self))
         classroom = self.preferences_menu.addMenu("Класс")
         classroom.addAction("Открыть задание · Ctrl+Alt+O", lambda: assignments.load(self))
-        classroom.addAction("Создать задание из кода", lambda: assignments.create(self))
+        teacher = classroom.addAction("Режим преподавателя")
+        teacher.setCheckable(True)
+        teacher.setChecked(self.preferences.value("teacher", False, type=bool))
+        construct = classroom.addAction("Конструктор курса", lambda: courses.build(self))
+        single = classroom.addAction("Создать задание из кода", lambda: assignments.create(self))
+        for action in (construct, single):
+            action.setVisible(teacher.isChecked())
+            teacher.toggled.connect(action.setVisible)
+        teacher.toggled.connect(lambda value: self.preferences.setValue("teacher", value))
         classroom.addAction("Сохранить отчёт о прогрессе", lambda: assignments.export_progress(self))
         profiles = self.preferences_menu.addMenu("Профиль доступности")
         for label, mode in [("Экранный диктор", "reader"), ("Голос Nesty", "voice"),
