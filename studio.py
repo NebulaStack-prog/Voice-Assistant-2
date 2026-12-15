@@ -106,7 +106,7 @@ def describe(source, python, current):
     visit(nodes)
     return "\n".join([f"Строка {current} из {max(1, len(lines))}. " + (", ".join(path) or "Основной блок."),
                       "Переменные. " + (", ".join(sorted(names)) or "нет"),
-                      f"Циклов и условий — {len(rows)}.", *rows])
+                      f"Циклов и условий – {len(rows)}.", *rows])
 
 
 def translate(source):

@@ -8,6 +8,7 @@ from queue import Empty, Full, Queue
 from time import monotonic
 
 from dictation import LINES, VALUES, dictation_examples, parse_line, tokens
+from diagnostics import event
 from intents import clean, CODE_EXAMPLES, code_intent, intent, voice_examples
 from PySide6.QtCore import QThread, Signal
 
@@ -171,6 +172,7 @@ class Listener(QThread):
             self.message = "Проверьте папку модели · F1"
             return
         except Exception:
+            event("voice-model")
             self.message = "Модель недоступна · F1"
             return
         if self.isInterruptionRequested():
@@ -224,4 +226,5 @@ class Listener(QThread):
                 self.interpret(recognizer.FinalResult())
         except Exception:
             self.action = None
+            event("input-device")
             self.message = "Проверьте микрофон · F1"

@@ -2,7 +2,10 @@
 [Setup]
 AppId=NESTIMS.Nesty
 AppName=Nesty
-AppVersion=0.2.0
+AppVersion=0.3.0
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+SetupIconFile=VA2.ico
 AppPublisher=NESTIMS
 DefaultDirName={localappdata}\Programs\Nesty
 DefaultGroupName=Nesty

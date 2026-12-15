@@ -56,17 +56,17 @@ from reading import Panel
 from academy import Academy
 
 HELP = """Nesty · Справка
-Ctrl+Alt+O — открыть задание преподавателя. Создание задания и экспорт прогресса — в меню F2.
-Ctrl+T — курс, Ctrl+Y — тренажёр печати, Ctrl+P — прогресс.
-В курсе Alt+1 и Alt+2 выбирают раздел и задание. Alt+3 — текст, Alt+4 — ответ, Alt+5 — результат.
-Ctrl+Enter — проверить или продолжить. F3 — подсказка, повторно — решение.
-F1 — повторить, F8 — ответить голосом, Ctrl+L — прочитать ответ.
-Ctrl+J — рекомендованное задание. Ctrl+K — самопроверка. Ctrl+E — открыть пример в редакторе.
-Ctrl+Shift+M — выключить или включить встроенную речь. Ctrl+плюс и Ctrl+минус меняют размер текста. Ctrl+0 — сброс.
-F11 — развернуть или свернуть рабочую область. F2 — профили и голос Ирина.
-Alt+F7 — шаг назад, Ctrl+F7 — история значений. Ctrl+I — карта программы.
-Ctrl+B — перевести NLang в учебный Python. Комментарии не переносятся.
-В редакторе Ctrl+Shift+L читает также карту и историю. Ctrl+J — перейти к выводу.
+Ctrl+Alt+O – открыть задание преподавателя. Создание задания и экспорт прогресса – в меню F2.
+Ctrl+T – курс, Ctrl+Y – тренажёр печати, Ctrl+P – прогресс.
+В курсе Alt+1 и Alt+2 выбирают раздел и задание. Alt+3 – текст, Alt+4 – ответ, Alt+5 – результат.
+Ctrl+Enter – проверить или продолжить. F3 – подсказка, повторно – решение.
+F1 – повторить, F8 – ответить голосом, Ctrl+L – прочитать ответ.
+Ctrl+J – рекомендованное задание. Ctrl+K – самопроверка. Ctrl+E – открыть пример в редакторе.
+Ctrl+Shift+M – выключить или включить встроенную речь. Ctrl+плюс и Ctrl+минус меняют размер текста. Ctrl+0 – сброс.
+F11 – развернуть или свернуть рабочую область. F2 – профили и голос Ирина.
+Alt+F7 – шаг назад, Ctrl+F7 – история значений. Ctrl+I – карта программы.
+Ctrl+B – перевести NLang в учебный Python. Комментарии не переносятся.
+В редакторе Ctrl+Shift+L читает также карту и историю. Ctrl+J – перейти к выводу.
 
 Ctrl+H – обучение. F2 – настройки и инструменты. Ctrl+E – редактор.
 Ctrl+N – пустой NLang. Ctrl+Shift+N – пример Python.
@@ -726,7 +726,7 @@ class Window(Workspace, Commands, Access, QWidget):
         self.silent.setChecked(name == "reader")
         self.zoom(0)
         if name == "voice":
-            self.say("Голос включён. Контрол Т открывает курс. Эф один — справка.")
+            self.say("Голос включён. Контрол Т открывает курс. Эф один – справка.")
 
     def toggle_silence(self):
         self.silent.toggle()
@@ -914,8 +914,8 @@ class Window(Workspace, Commands, Access, QWidget):
             return
         except StopIteration:
             self.pose("happy", "Выполнено")
-            if not self.output.toPlainText().endswith("Alt+F7 — шаг назад."):
-                self.output.appendPlainText("Программа завершена. Alt+F7 — шаг назад.")
+            if not self.output.toPlainText().endswith("Alt+F7 – шаг назад."):
+                self.output.appendPlainText("Программа завершена. Alt+F7 – шаг назад.")
             if self.auto.isChecked():
                 self.say("Программа завершена")
             return
@@ -1228,6 +1228,25 @@ if __name__ == "__main__":
             sys.exit(1)
         sys.exit(0)
     app = QApplication(sys.argv)
+    app.setApplicationName("Nesty")
+    app.setOrganizationName("NESTIMS")
+    from diagnostics import configure
+    configure()
+    if "--check-ui" in sys.argv:
+        from curriculum import Progress
+        prefs = QSettings("NESTIMS", "Nesty")
+        instance = Window(prefs)
+        instance.show()
+        instance.silent.setChecked(True)
+        course = Study(instance)
+        course.show()
+        app.processEvents()
+        ok = (not instance.windowIcon().isNull() and
+              Progress(prefs).state(course.group[0])[4] == 735000 and
+              prefs.value("answers/io-1") == "черновик")
+        course.reject()
+        instance.close()
+        sys.exit(0 if ok else 1)
     window = Window()
     window.show()
     QTimer.singleShot(0, window.welcome)

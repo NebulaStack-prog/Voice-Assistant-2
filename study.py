@@ -234,7 +234,7 @@ class Study(QDialog):
         self.entry.setPlaceholderText("Ваш ответ · Enter для проверки" if not program else "Введите программу")
         instruction = "Переменная x уже задана. Исправьте код." if program else ""
         if self.exam and task.kind == "short":
-            instruction = "Короткий ответ. Для логических операций 1 означает истину, 0 — ложь."
+            instruction = "Короткий ответ. Для логических операций 1 означает истину, 0 – ложь."
         text = f"{task.topic}\n\n" + ((instruction if self.exam else task.lesson) + "\n\n") + task.question
         if task.source and not program:
             text += "\n\n" + task.source
@@ -316,7 +316,7 @@ class Study(QDialog):
         if self.custom:
             from courses import note
             note(self.owner.preferences, self.task, correct, why)
-            self.notify(("Верно! " if correct else "") + why + " Alt+4 — к решению.")
+            self.notify(("Верно! " if correct else "") + why + " Alt+4 – к решению.")
             return
         first = not self.progress.state(self.task)[4]
         self.progress.record(self.task, correct, self.task.key in self.assisted)
@@ -335,7 +335,7 @@ class Study(QDialog):
                         why + " " + explanation(self.task) + " Ctrl+Enter – дальше.")
         else:
             self.assisted.add(self.task.key)
-            self.notify((why or "Пока не получилось.") + " F3 — подсказка. Alt+4 — исправить ответ.")
+            self.notify((why or "Пока не получилось.") + " F3 – подсказка. Alt+4 – исправить ответ.")
             if self.entry.single:
                 self.entry.selectAll()
 
@@ -364,14 +364,14 @@ class Study(QDialog):
             hints = self.task.hints if self.task.hints is not None else (self.task.hint,)
             self.notify(hints[self.hints-1] if self.hints <= len(hints) else "Подсказок больше нет.")
         elif self.hints == 1:
-            self.notify(self.task.hint + " Alt+4 — к ответу. Ещё раз F3 — пример решения.")
+            self.notify(self.task.hint + " Alt+4 – к ответу. Ещё раз F3 – пример решения.")
         else:
             self.notify("Пример решения.\n" + self.task.solution.split("|")[0])
 
     def report(self):
         if not self.exam and not self.custom:
             score = self.owner.preferences.value("exam/score", -1, type=int)
-            self.notify(self.progress.summary() + (f"\nСамопроверка — {score} из 7." if score >= 0 else ""))
+            self.notify(self.progress.summary() + (f"\nСамопроверка – {score} из 7." if score >= 0 else ""))
 
     def practice(self):
         if not self.exam and not self.custom:
@@ -412,9 +412,9 @@ class Study(QDialog):
         self.exam_finished = True
         self.entry.setReadOnly(True)
         self.owner.preferences.setValue("exam/score", score)
-        self.notify(f"Результат — {score} из {len(self.exam)}. " +
+        self.notify(f"Результат – {score} из {len(self.exam)}. " +
                     ("Повторите темы. " + ", ".join(missed) if missed else "Все ответы верны!") +
-                    " Ctrl+K — к курсу.")
+                    " Ctrl+K – к курсу.")
 
     def studio(self):
         if self.exam or not self.actions[5].isEnabled():
@@ -441,19 +441,19 @@ class Study(QDialog):
         self.worker.listening.connect(self.ready)
         self.worker.caption.connect(self.heard)
         self.worker.finished.connect(self.stopped)
-        self.feedback.setPlainText("Подготовка микрофона. F8 — отменить.")
+        self.feedback.setPlainText("Подготовка микрофона. F8 – отменить.")
         self.worker.start()
 
     def ready(self):
         if not self.cancelled:
-            self.feedback.setPlainText("Слушаю ответ. F8 — отменить.")
+            self.feedback.setPlainText("Слушаю ответ. F8 – отменить.")
             QApplication.beep()
 
     def heard(self, text, final):
         if final and text and not self.cancelled:
             self.entry.setPlainText(text)
             self.entry.setFocus()
-            self.feedback.setPlainText("Проверьте ответ. Enter — подтвердить.")
+            self.feedback.setPlainText("Проверьте ответ. Enter – подтвердить.")
             if self.owner.narrate.isChecked():
                 self.read_answer()
             self.cancelled = True
@@ -463,7 +463,7 @@ class Study(QDialog):
         worker, self.worker = self.worker, None
         worker.deleteLater()
         if not self.cancelled:
-            self.notify("Ответ не распознан. " + worker.message + ". Alt+4 — ввести с клавиатуры.")
+            self.notify("Ответ не распознан. " + worker.message + ". Alt+4 – ввести с клавиатуры.")
 
     def cancel(self):
         if self.worker:

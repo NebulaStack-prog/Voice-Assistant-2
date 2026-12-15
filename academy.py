@@ -226,7 +226,7 @@ class Academy(QDialog):
         if index == 0:
             self.title.setText("Привет! Я Nesty")
             self.task.setText("Ctrl+T открывает курс информатики и программирования. "
-                              "Enter — знакомство с интерфейсом. F1 повторяет подсказку. "
+                              "Enter – знакомство с интерфейсом. F1 повторяет подсказку. "
                               "Ctrl+Shift+S останавливает речь. Ctrl+H вернёт к урокам.")
             self.next.setText("Начать" if self.resume == 1 else f"Продолжить с урока {self.resume}")
             self.message.setText("Ctrl+Shift+M отключает встроенную речь для экранного диктора.")
