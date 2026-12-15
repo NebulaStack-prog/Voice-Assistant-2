@@ -37,14 +37,31 @@ jobs:
           Push-Location $project
           python -c "from voice import model; model(); print('Model OK')"
           Pop-Location
-      - run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name NESTY --collect-submodules PySide6.QtTextToSpeech --collect-all vosk --collect-all _sounddevice_data --hidden-import _cffi_backend --add-data "vosk-model-small-ru-0.22:vosk-model-small-ru-0.22" --add-data "VOSK-LICENSE.txt:." main.py
+      - run: python -m PyInstaller --noconfirm --clean --onedir --windowed --name NESTY --collect-submodules PySide6.QtTextToSpeech --collect-all vosk --collect-all _sounddevice_data --hidden-import _cffi_backend --add-data "vosk-model-small-ru-0.22:vosk-model-small-ru-0.22" --add-data "VOSK-LICENSE.txt:." main.py
       - name: Check packaged audio libraries and Russian model
         timeout-minutes: 3
         run: |
-          $p = Start-Process -FilePath ./dist/NESTY.exe -ArgumentList '--check-voice' -Wait -PassThru
+          $p = Start-Process -FilePath ./dist/NESTY/NESTY.exe -ArgumentList '--check-voice' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Voice check failed" }
+      - name: Build and verify per-user installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE) { throw "Inno Setup installation failed" }
+          }
+          & $iscc Nesty.iss
+          if ($LASTEXITCODE) { throw "Installer compilation failed" }
+          $installer = Start-Process ./dist/Nesty-Setup.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($installer.ExitCode) { throw "Setup failed" }
+          $installed = "$env:LOCALAPPDATA/Programs/Nesty/NESTY.exe"
+          $check = Start-Process $installed -ArgumentList '--check-voice' -Wait -PassThru
+          if ($check.ExitCode) { throw "Installed app failed smoke test" }
+          Get-Item dist/Nesty-Setup.exe | Select-Object Name,Length
+          Get-FileHash dist/Nesty-Setup.exe -Algorithm SHA256
       - uses: actions/upload-artifact@v4
         with:
           name: NESTY-Windows
-          path: dist/NESTY.exe
+          path: dist/Nesty-Setup.exe
           if-no-files-found: error
