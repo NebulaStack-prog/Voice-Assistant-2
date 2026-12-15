@@ -12,6 +12,13 @@ from PySide6.QtCore import QThread, Signal
 
 MODEL_DIR = Path(__file__).resolve().parent / "vosk-model-small-ru-0.22"
 COMMANDS = {
+    "открой курс": "study",
+    "тренажёр печати": "practice",
+    "тренажер печати": "practice",
+    "где я нахожусь": "map",
+    "структура программы": "map",
+    "шаг назад": "backward",
+    "история переменных": "history",
     "следующий шаг": "step",
     "останови отладку": "reset",
     "новая программа": "new",
@@ -56,7 +63,7 @@ def decoder(rate, mode="command"):
     from vosk import KaldiRecognizer
     if mode == "captions":
         return KaldiRecognizer(model(), rate)
-    phrases = dictation_examples() if mode == "dictate" else voice_examples()
+    phrases = dictation_examples() if mode == "dictate" else [*voice_examples(), *COMMANDS]
     if mode == "dictate":
         phrases.extend(s.replace("VAR", "икс").replace("NUM", "пять")
                        for group in CODE_EXAMPLES.values() for s in group.split("|"))

@@ -1,0 +1,387 @@
+"""Accessible, non-destructive course workspace with local practice and self-check."""
+from datetime import date
+import random
+from PySide6.QtCore import QEvent, Qt, QTimer
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QGridLayout, QHBoxLayout,
+                               QLabel, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
+                               QVBoxLayout)
+from curriculum import COURSE, Progress
+from dictation import tokens
+from engine import spoken_code
+from voice import Listener
+
+
+class Answer(QPlainTextEdit):
+    def keyPressEvent(self, event):
+        if self.single and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.submit()
+        else:
+            super().keyPressEvent(event)
+
+
+class Study(QDialog):
+    def __init__(self, owner, mode="continue"):
+        super().__init__(owner)
+        self.owner = owner
+        self.progress = Progress(owner.preferences)
+        self.worker = self.task = None
+        self.drafts = {}
+        self.assisted = set()
+        self.exam = []
+        self.answers = []
+        self.exam_finished = False
+        self.setWindowTitle("Nesty · Курс информатики и программирования")
+        self.setStyleSheet("""
+            QDialog {background:#0d192b;}
+            QLabel#heading {font-size:21px; font-weight:bold; color:#8ef6e3;}
+            QComboBox {background:#20324d; padding:6px; border:2px solid #536984;}
+            QComboBox QAbstractItemView {background:#132238; selection-background-color:#376688;}
+            QProgressBar {background:#283c56; border:0; border-radius:4px;}
+            QProgressBar::chunk {background:#71e8d1; border-radius:4px;}
+            QComboBox:focus, QPushButton:focus, QPlainTextEdit:focus {border:2px solid #ffcd68;}
+        """)
+        area = self.screen().availableGeometry()
+        self.resize(min(880, area.width()-24), min(760, area.height()-48))
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 12, 16, 12)
+        top = QHBoxLayout()
+        self.heading = QLabel("NESTY   /   Практика")
+        self.heading.setObjectName("heading")
+        top.addWidget(self.heading)
+        top.addStretch()
+        self.points = QLabel()
+        top.addWidget(self.points)
+        layout.addLayout(top)
+        self.bar = QProgressBar()
+        self.bar.setAccessibleName("Выполнено заданий")
+        self.bar.setTextVisible(False)
+        self.bar.setFixedHeight(8)
+        layout.addWidget(self.bar)
+        self.units = QComboBox()
+        self.units.addItems(list(dict.fromkeys(t.unit for t in COURSE)))
+        self.tasks = QComboBox()
+        for box, name in [(self.units, "Раздел курса, Alt+1"), (self.tasks, "Задание, Alt+2")]:
+            box.setAccessibleName(name)
+            box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            box.setMinimumContentsLength(8)
+            layout.addWidget(box)
+        self.prompt = QPlainTextEdit()
+        self.prompt.setAccessibleName("Объяснение и задание, Alt+3")
+        self.prompt.setReadOnly(True)
+        self.entry = Answer()
+        self.entry.single = True
+        self.entry.submit = self.check
+        self.feedback = QPlainTextEdit()
+        self.feedback.setAccessibleName("Результат проверки, Alt+5")
+        self.feedback.setReadOnly(True)
+        for field, stretch in [(self.prompt, 4), (self.entry, 2), (self.feedback, 2)]:
+            field.setTabChangesFocus(True)
+            field.setMinimumHeight(44)
+            layout.addWidget(field, stretch)
+        self.grid = QGridLayout()
+        layout.addLayout(self.grid)
+        self.actions = []
+        for label, key, fn in [
+            ("Проверить", "Ctrl+Return", self.check), ("Подсказка", "F3", self.hint),
+            ("Читать", "F1", self.repeat), ("Ответ голосом", "F8", self.listen),
+            ("Далее", "Ctrl+Right", self.advance), ("В редактор", "Ctrl+E", self.studio),
+            ("Прогресс", "Ctrl+P", self.report), ("Повторение", "Ctrl+J", self.practice),
+            ("Экзамен", "Ctrl+K", self.exam_mode), ("Назад", "Esc", self.reject)]:
+            caption = {"Ctrl+Return": "Ctrl+Enter", "Ctrl+Right": "Ctrl+→"}.get(key, key)
+            b = QPushButton(f"{label} · {caption}")
+            b.setAutoDefault(False)
+            if not self.actions:
+                b.setObjectName("primary")
+            b.clicked.connect(fn)
+            if key != "Esc":
+                QShortcut(QKeySequence(key), self, activated=fn)
+            self.actions.append(b)
+        for i, widget in enumerate((self.units, self.tasks, self.prompt, self.entry, self.feedback), 1):
+            QShortcut(QKeySequence(f"Alt+{i}"), self, activated=widget.setFocus)
+        for key, fn in [("Ctrl+Shift+S", owner.speech.stop), ("Ctrl+Shift+L", self.read_feedback),
+                        ("Ctrl+L", self.read_answer), ("Ctrl+=", lambda: self.scale(1)),
+                        ("Ctrl++", lambda: self.scale(1)), ("Ctrl+-", lambda: self.scale(-1)),
+                        ("Ctrl+0", lambda: self.scale(0)), ("Ctrl+Shift+M", self.mute)]:
+            QShortcut(QKeySequence(key), self, activated=fn)
+        self.scale(None)
+        self.units.currentIndexChanged.connect(self.section)
+        self.tasks.currentIndexChanged.connect(self.select)
+        task = self.progress.recommend()
+        if mode == "type":
+            task = next((t for t in COURSE if t.kind == "type" and not self.progress.state(t)[4]), COURSE[-9])
+        self.jump(task)
+        if mode == "report":
+            QTimer.singleShot(0, self.report)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        columns = 5 if self.width() >= 930 else 4 if self.width() >= 755 else 3 if self.width() >= 570 else 2
+        if columns != getattr(self, "columns", 0):
+            self.columns = columns
+            for i, b in enumerate(self.actions):
+                self.grid.removeWidget(b)
+                self.grid.addWidget(b, i // columns, i % columns)
+
+    def scale(self, delta):
+        if delta is not None:
+            self.owner.zoom(delta)
+        size = self.owner.text_size()
+        for field in (self.prompt, self.feedback, self.entry):
+            field.setStyleSheet(f"font-size:{size}px; color:white; background:#000; selection-background-color:#275ca1;")
+        for field in (self.units, self.tasks):
+            field.setStyleSheet(f"font-size:{min(24, size)}px;")
+
+    def mute(self):
+        self.owner.toggle_silence()
+        self.feedback.setPlainText("Встроенная речь выключена" if self.owner.silent.isChecked() else "Встроенная речь включена")
+
+    def section(self):
+        self.jump(next(t for t in COURSE if t.unit == self.units.currentText()))
+
+    def select(self, index):
+        if index >= 0:
+            self.jump(self.group[index])
+
+    def jump(self, task):
+        self.cancel()
+        if self.task and not self.passed:
+            self.drafts[self.task.key] = self.entry.toPlainText()
+        self.task = task
+        self.passed = False
+        self.hints = 0
+        self.group = self.exam or [t for t in COURSE if t.unit == task.unit]
+        self.units.blockSignals(True)
+        self.units.setCurrentText(task.unit)
+        self.units.blockSignals(False)
+        self.tasks.blockSignals(True)
+        self.tasks.clear()
+        for i, item in enumerate(self.group, 1):
+            done = " · выполнено" if not self.exam and self.progress.state(item)[4] else ""
+            self.tasks.addItem(f"{i}. {item.topic}{done}")
+        self.tasks.setCurrentIndex(self.group.index(task))
+        self.tasks.blockSignals(False)
+        self.update_stats()
+        program = task.kind == "program"
+        self.entry.single = not program
+        self.entry.setReadOnly(False)
+        self.entry.setPlainText(self.drafts.get(task.key, task.source if program else ""))
+        self.entry.setAccessibleName("Исправьте код, Ctrl+Enter проверить" if program else "Ответ, Enter проверить")
+        self.entry.setPlaceholderText("Ваш ответ · Enter для проверки" if not program else "Введите программу")
+        text = f"{task.topic}\n\n" + ("" if self.exam else task.lesson + "\n\n") + task.question
+        if task.source and not program:
+            text += "\n\n" + task.source
+        self.prompt.setPlainText(text)
+        self.entry.setAccessibleDescription(text)
+        self.feedback.setPlainText("F1 повторить. Alt+3 к заданию, Alt+4 к ответу. Ctrl+Enter проверить. Ctrl+Shift+S тишина.")
+        self.actions[0].setText("Проверить · Ctrl+Enter")
+        self.actions[3].setEnabled(task.kind in ("short", "predict"))
+        self.actions[5].setEnabled(bool(task.source) and task.kind != "type" and not self.exam)
+        self.entry.setFocus()
+        QTimer.singleShot(0, self.announce)
+
+    def update_stats(self):
+        done = sum(bool(r[4]) for r in self.progress.records.values())
+        self.bar.setRange(0, len(COURSE))
+        self.bar.setValue(done)
+        self.points.setText(f"{done} / {len(COURSE)}   ·   {done * 10} очков")
+
+    def announce(self):
+        if self.isVisible() and self.owner.narrate.isChecked():
+            self.repeat()
+
+    def repeat(self):
+        if self.exam_finished:
+            self.read_feedback()
+            return
+        text = self.prompt.toPlainText()
+        if self.task.kind == "program":
+            text += "\n" + self.entry.toPlainText()
+        if self.task.kind == "type":
+            text = text.rsplit("\n", 1)[0] + " ".join(
+                {" ": "пробел", ";": "точка с запятой", "(": "открыть скобку", ")": "закрыть скобку",
+                 "=": "равно", "+": "плюс"}.get(c, c) + ". " for c in self.task.source)
+        self.owner.say(spoken_code(text) + ". Контрол Энтер для проверки. Контрол шифт эс остановить речь.")
+
+    def read_feedback(self):
+        self.owner.say(spoken_code(self.feedback.toPlainText()))
+
+    def read_answer(self):
+        self.owner.say(spoken_code(self.entry.toPlainText()) or "Поле ответа пусто")
+
+    def notify(self, message):
+        self.feedback.setPlainText(message)
+        self.feedback.setFocus()
+        if self.owner.narrate.isChecked():
+            self.read_feedback()
+
+    def check(self):
+        if self.worker or self.exam_finished:
+            return
+        if self.passed:
+            self.advance()
+            return
+        text = self.entry.toPlainText()
+        if not text.strip():
+            self.notify("Пустой ответ. Alt+4 возвращает к полю ввода.")
+            return
+        correct, why = self.task.assess(text)
+        if self.exam:
+            self.answers.append((self.task, correct))
+            self.passed = True
+            if len(self.answers) == len(self.exam):
+                self.finish_exam()
+            else:
+                self.jump(self.exam[len(self.answers)])
+            return
+        first = not self.progress.state(self.task)[4]
+        self.progress.record(self.task, correct, self.task.key in self.assisted)
+        self.update_stats()
+        if correct:
+            self.passed = True
+            self.entry.setReadOnly(True)
+            self.drafts.pop(self.task.key, None)
+            self.assisted.discard(self.task.key)
+            self.tasks.setItemText(self.tasks.currentIndex(), f"{self.tasks.currentIndex()+1}. {self.task.topic} · выполнено")
+            self.actions[0].setText("Далее · Ctrl+Enter")
+            self.notify("Верно! " + ("Получено 10 очков. " if first else "Повторение пройдено. ") +
+                        why + " Ctrl+Enter — дальше.")
+        else:
+            self.assisted.add(self.task.key)
+            self.notify((why or "Пока не получилось.") + " F3 — подсказка. Alt+4 — исправить ответ.")
+            if self.entry.single:
+                self.entry.selectAll()
+
+    def advance(self):
+        if self.exam or self.worker:
+            return
+        index = COURSE.index(self.task)
+        if index + 1 == len(COURSE):
+            self.report()
+        else:
+            self.jump(COURSE[index + 1])
+
+    def hint(self):
+        if self.exam or self.passed:
+            return
+        self.hints += 1
+        self.assisted.add(self.task.key)
+        if self.hints == 1:
+            self.notify(self.task.hint + " Alt+4 — к ответу. Ещё раз F3 — пример решения.")
+        else:
+            self.notify("Пример решения.\n" + self.task.solution.split("|")[0])
+
+    def report(self):
+        if not self.exam:
+            self.notify(self.progress.summary())
+
+    def practice(self):
+        if not self.exam:
+            self.jump(self.progress.recommend())
+
+    def exam_mode(self):
+        if self.worker:
+            return
+        if self.exam:
+            if not self.exam_finished and QMessageBox.question(
+                    self, "Выйти из экзамена?", "Незавершённые ответы не сохранятся.") != QMessageBox.StandardButton.Yes:
+                return
+            self.exam.clear()
+            self.exam_finished = False
+            self.drafts = self.saved_drafts
+            self.passed = True
+            self.jump(self.before_exam)
+        else:
+            if not self.passed:
+                self.drafts[self.task.key] = self.entry.toPlainText()
+            self.before_exam = self.task
+            self.saved_drafts, self.drafts = self.drafts, {}
+            self.exam = [random.choice([t for t in COURSE if t.unit == u])
+                         for u in dict.fromkeys(t.unit for t in COURSE)]
+            self.answers = []
+            self.passed = True
+            self.jump(self.exam[0])
+        for w in [self.units, self.tasks, *(self.actions[i] for i in (1, 4, 6, 7))]:
+            w.setEnabled(not self.exam)
+        self.actions[8].setText("К курсу · Ctrl+K" if self.exam else "Экзамен · Ctrl+K")
+        self.heading.setText("Самопроверка" if self.exam else "NESTY   /   Практика")
+
+    def finish_exam(self):
+        missed = [t.topic for t, ok in self.answers if not ok]
+        score = len(self.exam) - len(missed)
+        self.exam_finished = True
+        self.entry.setReadOnly(True)
+        self.owner.preferences.setValue("exam/score", score)
+        self.notify(f"Результат — {score} из {len(self.exam)}. " +
+                    ("Повторите темы. " + ", ".join(missed) if missed else "Все ответы верны!") +
+                    " Ctrl+K — к курсу.")
+
+    def studio(self):
+        if self.exam or not self.actions[5].isEnabled():
+            return
+        source = self.task.source
+        if self.task.kind == "program":
+            source = f"x = {self.task.cases[0][0]}\n" + self.entry.toPlainText()
+        if self.owner.confirm_changes():
+            self.accept()
+            self.owner.load_program(None, source, self.task.python)
+            self.owner.editor.document().setModified(True)
+
+    def listen(self):
+        if self.worker:
+            self.cancel()
+            return
+        if self.exam_finished or self.passed or not self.actions[3].isEnabled():
+            return
+        self.owner.speech.stop()
+        self.cancelled = False
+        self.worker = Listener(self)
+        self.worker.mode = "captions"
+        self.worker.single_caption = True
+        self.worker.listening.connect(self.ready)
+        self.worker.caption.connect(self.heard)
+        self.worker.finished.connect(self.stopped)
+        self.feedback.setPlainText("Подготовка микрофона. F8 — отменить.")
+        self.worker.start()
+
+    def ready(self):
+        if not self.cancelled:
+            self.feedback.setPlainText("Слушаю ответ. F8 — отменить.")
+            QApplication.beep()
+
+    def heard(self, text, final):
+        if final and text and not self.cancelled:
+            parts = tokens(text)
+            number = "".join(parts) if len(parts) == 1 else ""
+            if len(parts) == 2 and parts[0] == "минус":
+                number = "-" + parts[1]
+            self.entry.setPlainText(number if number.lstrip("-").isdecimal() else text)
+            self.entry.setFocus()
+            self.feedback.setPlainText("Проверьте ответ. Enter — подтвердить.")
+            if self.owner.narrate.isChecked():
+                self.read_answer()
+            self.cancelled = True
+
+    def stopped(self):
+        worker, self.worker = self.worker, None
+        worker.deleteLater()
+        if not self.cancelled:
+            self.notify("Ответ не распознан. " + worker.message + ". Alt+4 — ввести с клавиатуры.")
+
+    def cancel(self):
+        if self.worker:
+            self.cancelled = True
+            self.worker.requestInterruption()
+            self.feedback.setPlainText("Микрофон выключается.")
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.ActivationChange and not self.isActiveWindow():
+            self.cancel()
+
+    def done(self, result):
+        self.cancel()
+        if self.worker:
+            self.worker.wait()
+        self.owner.speech.stop()
+        super().done(result)

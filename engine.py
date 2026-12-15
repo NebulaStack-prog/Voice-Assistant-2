@@ -43,7 +43,7 @@ def spoken_code(text):
     return re.sub(r"[ \t]+", " ", SIGN.sub(lambda m: " " + SPOKEN[m[0]] + " ", text)).strip()
 
 
-def trace(source, python=False):
+def parse_program(source, python=False):
     if len(source) > 50000:
         raise ValueError('Превышен размер программы')
     lines = [(i, s.strip()) for i, s in enumerate(source.splitlines(), 1)
@@ -51,7 +51,7 @@ def trace(source, python=False):
     if len(lines) > 200:
         raise ValueError('Максимум 200 строк')
 
-    def parse(pos=0, stops=()):
+    def parse(pos=0, stops=(), start=1):
         nodes = []
         while pos < len(lines):
             i, s = lines[pos]
@@ -60,16 +60,16 @@ def trace(source, python=False):
                 return nodes, pos, s
             m = re.fullmatch(rf'repeat ({VALUE}) times', s)
             if m:
-                body, pos, _ = parse(pos, ('end repeat',))
+                body, pos, _ = parse(pos, ('end repeat',), i)
                 nodes.append((i, 'repeat', m[1], body))
                 continue
             m = re.fullmatch(rf'(if|while) {COND}', s)
             if m:
                 kind, *cond = m.groups()
-                body, pos, end = parse(pos, ('else', 'end if') if kind == 'if' else ('end while',))
+                body, pos, end = parse(pos, ('else', 'end if') if kind == 'if' else ('end while',), i)
                 other = []
                 if end == 'else':
-                    other, pos, _ = parse(pos, ('end if',))
+                    other, pos, _ = parse(pos, ('end if',), i)
                 nodes.append((i, kind, cond, body, other))
                 continue
             # Standalone x + 1 and x += 1 both update x in NLang.
@@ -89,7 +89,7 @@ def trace(source, python=False):
                     args = m.groups()
                     if op == 'text':
                         try:
-                            args = (json.loads(args[0]),)
+                            args = (json.loads(args[0]).encode('utf-8').decode('utf-8'),)
                         except ValueError:
                             raise ValueError(f'Строка {i}: неверная строка') from None
                     nodes.append((i, op, *args))
@@ -97,10 +97,14 @@ def trace(source, python=False):
             else:
                 raise ValueError(f'Строка {i}: неизвестная команда или конец блока')
         if stops:
-            raise ValueError(f'Не найден {stops[-1]}')
+            raise ValueError(f'Строка {start}: не найден {stops[-1]}')
         return nodes, pos, None
 
-    nodes = python_nodes(source) if python else parse()[0]
+    return python_nodes(source) if python else parse()[0]
+
+
+def trace(source, python=False):
+    nodes = parse_program(source, python)
     env, output = {}, []
     steps = 0
     output_size = 0

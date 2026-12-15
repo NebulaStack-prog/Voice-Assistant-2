@@ -45,11 +45,25 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from engine import Bandit, run, trace, spoken_code
+from engine import Bandit, run, spoken_code
+from study import Study
+from studio import Replay, change_text, describe, hint, python_phrase, translate
+from speech import Speech, Tone, available
 from reading import Panel
 from academy import Academy
 
 HELP = """Nesty · Справка
+Ctrl+T — курс, Ctrl+Y — тренажёр печати, Ctrl+P — прогресс.
+В курсе Alt+1 и Alt+2 выбирают раздел и задание. Alt+3 — текст, Alt+4 — ответ, Alt+5 — результат.
+Ctrl+Enter — проверить или продолжить. F3 — подсказка, повторно — решение.
+F1 — повторить, F8 — ответить голосом, Ctrl+L — прочитать ответ.
+Ctrl+J — рекомендованное задание. Ctrl+K — самопроверка. Ctrl+E — открыть пример в редакторе.
+Ctrl+Shift+M — выключить или включить встроенную речь. Ctrl+плюс и Ctrl+минус меняют размер текста. Ctrl+0 — сброс.
+F11 — развернуть или свернуть рабочую область. F2 — профили и голос Ирина.
+Alt+F7 — шаг назад, Ctrl+F7 — история значений. Ctrl+I — карта программы.
+Ctrl+B — перевести NLang в учебный Python. Комментарии не переносятся.
+В редакторе Ctrl+Shift+L читает также карту и историю. Ctrl+J — перейти к выводу.
+
 Ctrl+H – обучение. F2 – настройки и инструменты. Ctrl+E – редактор.
 Ctrl+N – пустой NLang. Ctrl+Shift+N – пример Python.
 Ctrl+O – открыть. Ctrl+S – сохранить. F12 – копия.
@@ -59,7 +73,7 @@ Ctrl+L – прочитать текст. Ctrl+Shift+L – результат.
 Ctrl+Shift+S – остановить озвучивание.
 Ctrl+D – документы. Ctrl+M – субтитры, затем F8 для начала и остановки.
 
-F8 – команда, F9 – диктовка строки NLang.
+F8 – команда, F9 – диктовка строки NLang или Python.
 После сигнала говорите до 6 секунд. Esc отменяет.
 Примеры для F9
 Создай переменную икс со значением пять
@@ -193,7 +207,11 @@ class Window(QWidget):
         )
         self.agent = Bandit()
         self.pending = None
-        self.speech = QTextToSpeech(self)
+        self.tone = Tone(self)
+        self.speech = Speech(self)
+        self.speech.fallback.connect(self.fallback)
+        self.backup = QTimer(self, singleShot=True, interval=800)
+        self.backup.timeout.connect(self.save_draft)
         self.speech.setLocale(QLocale("ru_RU"))
         self.speech.errorOccurred.connect(self.voice_error)
         self.setStyleSheet("""
@@ -247,7 +265,7 @@ class Window(QWidget):
         self.status = QLabel()
         self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.status)
-        self.caption = QLabel("F8 · Голосовая команда     F1 · Справка")
+        self.caption = QLabel("Ctrl+T · Курс     Ctrl+Y · Печать     Ctrl+P · Прогресс\nF8 · Голос     F1 · Справка     F2 · Настройки")
         self.caption.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.caption.setStyleSheet("color:#b1c2da; font-size:13px")
         self.caption.setWordWrap(True)
@@ -255,8 +273,9 @@ class Window(QWidget):
         self.home = QWidget()
         row = QHBoxLayout(self.home)
         row.setSpacing(12)
-        self.moods = button("Эмоции", self.choose_mood, "face")
-        self.open_editor = button("Редактор", lambda: self.switch(True), "code", True)
+        self.moods = button("Курс", self.study, "face", True)
+        self.moods.setAccessibleName("Курс информатики и программирования, Ctrl+T")
+        self.open_editor = button("Редактор", lambda: self.switch(True), "code")
         for b in (self.moods, self.open_editor):
             row.addWidget(b, 1)
         layout.addWidget(self.home)
@@ -284,6 +303,20 @@ class Window(QWidget):
             ("F7", self.step),
             ("Shift+F7", self.reset_debug),
             ("F2", self.settings),
+            ("Ctrl+T", self.study),
+            ("Ctrl+P", lambda: self.study("report")),
+            ("Ctrl+Y", lambda: self.study("type")),
+            ("Ctrl+Shift+M", self.toggle_silence),
+            ("Ctrl++", lambda: self.zoom(1)),
+            ("Ctrl+=", lambda: self.zoom(1)),
+            ("Ctrl+-", lambda: self.zoom(-1)),
+            ("Ctrl+0", lambda: self.zoom(0)),
+            ("F11", self.expand),
+            ("Alt+F7", self.backward),
+            ("Ctrl+F7", self.timeline),
+            ("Ctrl+I", self.structure),
+            ("Ctrl+B", self.to_python),
+            ("Ctrl+J", self.focus_result),
             ("F4", self.go_to_error),
         ]:
             QShortcut(QKeySequence(key), self, activated=fn)
@@ -317,6 +350,11 @@ class Window(QWidget):
         menu.addSeparator()
         menu.addAction("Диктовка · F9", self.dictate)
         menu.addAction("Шаг · F7", self.step)
+        menu.addAction("Шаг назад · Alt+F7", self.backward)
+        menu.addAction("История · Ctrl+F7", self.timeline)
+        menu.addAction("Структура · Ctrl+I", self.structure)
+        menu.addAction("Перевести в Python · Ctrl+B", self.to_python)
+        menu.addAction("Восстановить черновик", self.restore_draft)
         menu.addAction("Сбросить отладку · Shift+F7", self.reset_debug)
         self.file_button.setMenu(menu)
         row.addWidget(self.file_button)
@@ -369,10 +407,26 @@ class Window(QWidget):
             self.feedback.append(b)
         self.clear_rating()
         self.preferences_menu = QMenu(self)
-        self.preferences_menu.addAction("Обучение · Ctrl+H", self.academy)
+        self.preferences_menu.addAction("Курс · Ctrl+T", self.study)
+        self.preferences_menu.addAction("Тренажёр печати · Ctrl+Y", lambda: self.study("type"))
+        self.preferences_menu.addAction("Прогресс · Ctrl+P", lambda: self.study("report"))
+        self.preferences_menu.addAction("Знакомство · Ctrl+H", self.academy)
+        self.preferences_menu.addAction("Эмоции", self.choose_mood)
         self.preferences_menu.addAction("Голосовые команды · F1", self.voice_help)
         self.preferences_menu.addAction("Документы · Ctrl+D", lambda: self.show_panel())
         self.preferences_menu.addAction("Субтитры · Ctrl+M", lambda: self.show_panel(True))
+        profiles = self.preferences_menu.addMenu("Профиль доступности")
+        for label, mode in [("Экранный диктор", "reader"), ("Голос Nesty", "voice"),
+                            ("Крупный контрастный текст", "large"), ("Обычный", "default")]:
+            profiles.addAction(label, lambda checked=False, m=mode: self.profile(m))
+        self.silent = self.option("silent", "Без встроенной речи · Ctrl+Shift+M")
+        self.silent.toggled.connect(lambda _: self.speech.stop())
+        self.narrate = self.option("narrate", "Читать задания курса", True)
+        self.irina = self.option("irina", "Голос Ирина · Piper")
+        self.irina.toggled.connect(self.voice_choice)
+        self.tones = self.option("tones", "Звуки шагов отладки")
+        self.recovery = self.option("recovery", "Сохранять локальный черновик")
+        self.recovery.toggled.connect(self.draft_option)
         self.large = self.option("large", "Крупный код и вывод")
         self.contrast = self.option("contrast", "Контрастный редактор")
         self.slow = self.option("slow", "Замедлить чтение")
@@ -423,12 +477,15 @@ class Window(QWidget):
         if self.listener is not None:
             self.listener.wait()
         if self.confirm_changes():
-            self.speech.stop()
+            self.clear_draft()
+            self.speech.shutdown()
+            self.tone.wait()
             event.accept()
         else:
             event.ignore()
 
     def load_program(self, path, source, python=False):
+        self.clear_draft()
         self.set_python(python)
         self.speech.stop()
         self.path = path
@@ -480,6 +537,7 @@ class Window(QWidget):
             QMessageBox.warning(self, "Не удалось сохранить файл", target.errorString())
             return False
         self.path = path
+        self.clear_draft()
         self.editor.document().setModified(False)
         self.update_title()
         self.pose("happy", "Сохранено")
@@ -501,6 +559,10 @@ class Window(QWidget):
         if self.panel.isHidden():
             self.switch(True)
         block = self.editor.textCursor().block()
+        spaces = len(block.text()) - len(block.text().lstrip())
+        if spaces:
+            self.say(f"Строка {block.blockNumber()+1}. Отступ {spaces}. " + spoken_code(block.text()))
+            return
         self.say(f"Строка {block.blockNumber() + 1}. {spoken_code(block.text().strip()) or 'Пустая строка'}")
 
     def option(self, key, title, default=False):
@@ -571,7 +633,21 @@ class Window(QWidget):
         panel.exec()
         panel.deleteLater()
 
+    def study(self, mode="continue"):
+        self.cancel_voice()
+        if self.listener:
+            self.listener.wait()
+        self.speech.stop()
+        self.robot.animate(False)
+        dialog = Study(self, mode)
+        dialog.exec()
+        dialog.deleteLater()
+        self.robot.animate(self.motion.isChecked())
+
     def welcome(self):
+        if self.preferences.contains("draft/source"):
+            self.restore_draft()
+            return
         if not self.preferences.value("academy/seen", False, type=bool):
             self.academy()
 
@@ -592,8 +668,91 @@ class Window(QWidget):
     def voice_help(self):
         self.show_panel(help_text=HELP + "\n\nКоманды F8\n" + "\n".join(COMMANDS))
 
+    def text_size(self):
+        base = 21 if self.large.isChecked() else 15
+        return max(15, min(60, base + 3*self.preferences.value("zoom", 0, type=int)))
+
+    def zoom(self, delta):
+        base = 21 if self.large.isChecked() else 15
+        offset = (self.text_size() - base) // 3
+        self.preferences.setValue("zoom", max(-2, min(15, offset + delta)) if delta else 0)
+        self.apply_access()
+
+    def expand(self):
+        if self.width() < self.screen().availableGeometry().width():
+            size = self.screen().availableGeometry().size()
+            self.setFixedSize(size)
+        else:
+            side = side_for(self.screen().availableGeometry())
+            self.setFixedSize(side, side)
+        self.move(self.screen().availableGeometry().center() - self.rect().center())
+
+    def profile(self, name):
+        self.large.setChecked(name == "large")
+        self.contrast.setChecked(name == "large")
+        self.motion.setChecked(name == "default")
+        self.auto.setChecked(name == "voice")
+        self.narrate.setChecked(name != "reader")
+        self.silent.setChecked(name == "reader")
+        self.zoom(0)
+        if name == "voice":
+            self.say("Голос включён. Контрол Т открывает курс. Эф один — справка.")
+
+    def toggle_silence(self):
+        self.silent.toggle()
+        self.pose("ready", "Без речи" if self.silent.isChecked() else "Речь включена")
+
+    def voice_choice(self, enabled):
+        self.speech.stop()
+        if enabled and not available():
+            self.irina.setChecked(False)
+            QMessageBox.information(self, "Голос Ирина",
+                                    "Установите пакет голоса через install_voice.cmd из VA2. "
+                                    "Требуется Python 3.12. Затем включите голос в F2.")
+        elif enabled:
+            self.say("Привет! Я Ирина. Давайте учиться вместе.")
+
+    def fallback(self):
+        self.irina.setChecked(False)
+        self.pose("error", "Ирина недоступна. Системный голос")
+
+    def draft_option(self, enabled):
+        if enabled:
+            self.save_draft()
+        else:
+            self.clear_draft()
+
+    def save_draft(self):
+        if self.recovery.isChecked() and self.editor.document().isModified():
+            source = self.editor.toPlainText()
+            if len(source) <= 50000:
+                self.preferences.setValue("draft/source", source)
+                self.preferences.setValue("draft/python", self.python_mode)
+                self.preferences.sync()
+        else:
+            self.clear_draft()
+
+    def clear_draft(self):
+        self.backup.stop()
+        self.preferences.remove("draft")
+        self.preferences.sync()
+
+    def restore_draft(self):
+        if not self.preferences.contains("draft/source"):
+            self.pose("ready", "Нет черновика")
+            return
+        text = self.preferences.value("draft/source", "", type=str)
+        mode = self.preferences.value("draft/python", False, type=bool)
+        if QMessageBox.question(self, "Черновик", "Восстановить последний черновик в новом документе?") == QMessageBox.StandardButton.Yes:
+            if self.confirm_changes():
+                self.load_program(None, text, mode)
+                self.editor.document().setModified(True)
+                self.save_draft()
+        else:
+            self.clear_draft()
+
     def apply_access(self):
-        size = 21 if self.large.isChecked() else 15
+        size = self.text_size()
         colors = "color:white; background:black; border:2px solid white;" if self.contrast.isChecked() else ""
         for field in (self.editor, self.output):
             field.setStyleSheet(f"QPlainTextEdit {{font-size:{size}px; {colors}}}"
@@ -611,16 +770,19 @@ class Window(QWidget):
             self.load_program(None, "s = 0\nfor i in range(10):\n    s += i\nprint(s)", True)
 
     def dictate(self):
-        if self.python_mode:
-            self.pose("error", "Диктовка только NLang")
-            return
         self.switch(True)
         self.toggle_voice("dictate")
 
     def confirm_line(self, line):
         self.switch(True)
         box = QMessageBox(self)
-        box.setWindowTitle("Диктовка NLang")
+        if self.python_mode:
+            try:
+                line = python_phrase(line, self.editor.textCursor().block().text())
+            except ValueError as exc:
+                self.report_error(str(exc))
+                return
+        box.setWindowTitle("Диктовка Python" if self.python_mode else "Диктовка NLang")
         box.setTextFormat(Qt.TextFormat.PlainText)
         box.setText("Вставить после текущей строки?\n" + line)
         role = QMessageBox.ButtonRole
@@ -647,7 +809,11 @@ class Window(QWidget):
             return
         cursor = self.editor.textCursor()
         cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock)
-        cursor.insertText(("\n" if cursor.block().text() else "") + line)
+        if self.python_mode and not cursor.block().text().strip():
+            cursor.movePosition(QTextCursor.MoveOperation.StartOfBlock, QTextCursor.MoveMode.KeepAnchor)
+            cursor.insertText(line)
+        else:
+            cursor.insertText(("\n" if cursor.block().text() else "") + line)
         self.editor.setTextCursor(cursor)
         self.editor.setFocus()
 
@@ -656,7 +822,46 @@ class Window(QWidget):
         self.edited()
         self.pose("ready", "Отладка сброшена")
 
-    def step(self):
+    def focus_result(self):
+        self.switch(True)
+        self.output.setFocus()
+
+    def show_info(self, message):
+        self.output.setPlainText(message)
+        self.focus_result()
+        if self.auto.isChecked():
+            self.say(message)
+
+    def structure(self):
+        try:
+            self.show_info(describe(self.editor.toPlainText(), self.python_mode,
+                                    self.editor.textCursor().blockNumber() + 1))
+        except ValueError as exc:
+            self.report_error(str(exc))
+
+    def to_python(self):
+        if self.python_mode:
+            self.show_info("Уже открыт Python")
+            return
+        try:
+            target = translate(self.editor.toPlainText())
+        except ValueError as exc:
+            self.show_info(str(exc))
+            return
+        if QMessageBox.question(self, "Перевод в учебный Python",
+                                "Открыть перевод в новом документе? Вместо end используются отступы. "
+                                "Комментарии не переносятся. Деление округляется вниз.") == QMessageBox.StandardButton.Yes and self.confirm_changes():
+            self.load_program(None, target, True)
+            self.editor.document().setModified(True)
+
+    def timeline(self):
+        self.show_info(self.debugger.history() if self.debugger else "Начните отладку клавишей F7.")
+
+    def backward(self):
+        self.step(-1)
+
+    def step(self, offset=1):
+        offset = -1 if offset == -1 else 1
         if self.panel.isHidden():
             self.switch(True)
         source = self.editor.toPlainText()
@@ -666,19 +871,30 @@ class Window(QWidget):
             self.error_line = None
             self.result_title.show()
             self.output.clear()
-            self.debugger = trace(source, self.python_mode)
+            self.debugger = Replay(source, self.python_mode)
         try:
-            number, variables, output, detail = next(self.debugger)
+            number, variables, output, detail, changes = self.debugger.move(offset)
+        except IndexError as exc:
+            self.show_info(str(exc))
+            return
         except StopIteration:
-            self.debugger = None
             self.pose("happy", "Выполнено")
             if self.auto.isChecked():
                 self.say("Программа завершена")
             return
         except ValueError as exc:
-            self.debugger = None
             self.report_error(str(exc))
             return
+        self.error_line = None
+        self.jump.hide()
+        self.result_title.show()
+        self.clear_rating()
+        if self.tones.isChecked():
+            self.tone.play(detail, changes)
+        delta = ". ".join(change_text(*c) for c in changes)
+        detail = ". ".join(s for s in (detail, delta) if s)
+        if offset < 0:
+            detail = "Шаг назад. " + detail
         block = self.editor.document().findBlockByNumber(number - 1)
         cursor = QTextCursor(block)
         cursor.select(QTextCursor.SelectionType.LineUnderCursor)
@@ -703,6 +919,7 @@ class Window(QWidget):
             self.jump.setText(f"Строка {self.error_line} · F4")
             self.result_title.hide()
             self.jump.show()
+        result += "\n" + hint(result)
         if self.learn.isChecked():
             self.pending = self.agent.choose()
             result += "\n" + [
@@ -800,6 +1017,11 @@ class Window(QWidget):
             self.say("Нет строки ошибки")
             return
         {
+            "study": self.study,
+            "practice": lambda: self.study("type"),
+            "map": self.structure,
+            "backward": self.backward,
+            "history": self.timeline,
             "step": self.step,
             "reset": self.reset_debug,
             "new": self.new_file,
@@ -835,6 +1057,8 @@ class Window(QWidget):
         self.status.setText(text or MOODS[state])
 
     def edited(self):
+        if self.recovery.isChecked():
+            self.backup.start()
         self.debugger = None
         self.output.clear()
         self.error_line = None
@@ -847,6 +1071,8 @@ class Window(QWidget):
         self.pose("error", "Озвучивание недоступно")
 
     def say(self, text):
+        if self.silent.isChecked():
+            return
         if self.speech.state() == QTextToSpeech.State.Error:
             self.voice_error()
             return
@@ -899,7 +1125,7 @@ class Window(QWidget):
         self.layout().setContentsMargins(margin, margin // 2, margin, margin)
         self.home.layout().setContentsMargins(0, margin // 2, 0, 0)
         for b in (self.moods, self.open_editor):
-            b.setFixedHeight(max(44, side // 12))
+            b.setFixedHeight(max(44, min(70, side // 12)))
         super().resizeEvent(event)
 
     def mousePressEvent(self, event):
@@ -919,7 +1145,7 @@ class Window(QWidget):
             p.setBrush(bg)
             p.setPen(QPen(QColor("#34455c"), 1))
             p.drawRoundedRect(
-                QRectF(0.5, 0.5, side - 1, side - 1), side * 0.055, side * 0.055
+                QRectF(0.5, 0.5, side - 1, self.height() - 1), min(30, side * 0.055), min(30, side * 0.055)
             )
             if self.panel.isHidden():
                 for x, y, r in [

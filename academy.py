@@ -171,6 +171,8 @@ class Academy(QDialog):
 
     def speak(self, text):
         if self.narration.isChecked() and self.worker is None:
+            if self.owner.silent.isChecked():
+                return
             if self.owner.speech.state() == QTextToSpeech.State.Error:
                 self.footer.setText("Нет системного голоса. F1 · Повторить    Esc · Выйти")
             else:
@@ -215,8 +217,8 @@ class Academy(QDialog):
         self.progress.setText(f"NESTY ACADEMY    /    Пройдено {len(self.done_ids)} из 8")
         if index == 0:
             self.title.setText("Привет! Я Nesty")
-            self.task.setText("Научимся писать код, управлять голосом и читать документы. "
-                              "Enter начинает обучение, Escape пропускает его. F1 повторяет подсказку. "
+            self.task.setText("Курс программирования и информатики — Escape, затем Ctrl+T. "
+                              "Enter — знакомство с интерфейсом. F1 повторяет подсказку. "
                               "Ctrl+Shift+S останавливает речь. Ctrl+H вернёт к урокам.")
             self.next.setText("Начать" if self.resume == 1 else f"Продолжить с урока {self.resume}")
             self.message.setText("Режимы можно сочетать или оставить стандартные настройки.")
@@ -226,7 +228,7 @@ class Academy(QDialog):
             self.resume = int(missed[0]) if missed else 1
             self.prefs.setValue("academy/current", self.resume)
             self.task.setText(("Остались уроки " + ", ".join(missed) + ". " if missed else "Пройдены все восемь уроков. ")
-                              + "Выберите урок в списке для повтора или нажмите Enter, чтобы выйти. Ctrl+H открывает обучение.")
+                              + "Выберите урок в списке для повтора или нажмите Enter, чтобы выйти. После выхода Ctrl+T открывает курс.")
             self.next.setText("Завершить")
             self.avatar.pose("happy")
         else:
