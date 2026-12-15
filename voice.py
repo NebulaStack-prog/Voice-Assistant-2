@@ -1,5 +1,6 @@
 """One local, bounded Russian command per explicit request."""
 import json
+import re
 import os
 from functools import lru_cache
 from pathlib import Path
@@ -7,7 +8,7 @@ from queue import Empty, Full, Queue
 from time import monotonic
 
 from dictation import LINES, VALUES, dictation_examples, parse_line, tokens
-from intents import CODE_EXAMPLES, code_intent, intent, voice_examples
+from intents import clean, CODE_EXAMPLES, code_intent, intent, voice_examples
 from PySide6.QtCore import QThread, Signal
 
 MODEL_DIR = Path(__file__).resolve().parent / "vosk-model-small-ru-0.22"
@@ -15,7 +16,29 @@ COMMANDS = {
     "открой курс": "study",
     "тренажёр печати": "practice",
     "тренажер печати": "practice",
-    "где я нахожусь": "map",
+    "где я нахожусь": "where",
+    "где я": "where",
+    "хочу программировать": "editor",
+    "напишем программу": "editor",
+    "давай напишем программу": "editor",
+    "открой среду разработки": "editor",
+    "перейди в редактор": "editor",
+    "повтори": "again",
+    "прочитай теорию": "theory",
+    "подсказка": "hint",
+    "открой справку": "help",
+    "следующее задание": "next",
+    "мои достижения": "progress",
+    "статистика": "progress",
+    "прогресс": "progress",
+    "повторение": "review",
+    "отмени действие": "undo",
+    "удали строку": "delete",
+    "скопируй строку": "copy",
+    "перемести строку вверх": "up",
+    "перемести строку вниз": "down",
+    "следующий блок": "nextblock",
+    "открой": "clarify",
     "структура программы": "map",
     "шаг назад": "backward",
     "история переменных": "history",
@@ -67,6 +90,11 @@ def decoder(rate, mode="command"):
     if mode == "dictate":
         phrases.extend(s.replace("VAR", "икс").replace("NUM", "пять")
                        for group in CODE_EXAMPLES.values() for s in group.split("|"))
+    if mode == "wake":
+        phrases = ["нести", "насти"]
+    elif mode != "dictate":
+        phrases.extend(["нести", "потом", "затем", "и затем", "как бы", "ну", "в общем",
+                        "перейди к строке", "измени строку", "замени строку", "найди переменную", *VALUES])
     grammar = json.dumps([*phrases, "[unk]"], ensure_ascii=False)
     recognizer = KaldiRecognizer(model(), rate, grammar)
     recognizer.SetWords(True)
@@ -89,7 +117,34 @@ def command(result, mode="command"):
             if value.isdecimal() and word.get("conf", 0) < 0.65:
                 return None
         return LINES.get(text) or parse_line(text) or code_intent(tokens(text))
-    return COMMANDS.get(text) or intent(text)
+    if mode == "wake":
+        return "awake" if text == "нести" and min(scores) >= .85 else None
+    if re.search(r"\b(не|нет|отмена|нельзя|никогда|без)\b", text):
+        return None
+    if " или " in text or ("редактор" in text and "курс" in text and "затем" not in text):
+        return "clarify"
+    segments = re.split(r"\s+(?:и )?(?:затем|потом)\s+|\s+и\s+", text)
+    if len(segments) > 4:
+        return None
+    actions = []
+    for segment in segments:
+        phrase = clean(re.sub(r"\b(?:как бы|в общем|нести|значит|э)\b", " ", segment))
+        action = COMMANDS.get(phrase)
+        line = re.fullmatch(r"(измени строку|замени строку|перейди к строке) (.+)", phrase)
+        if line:
+            parts = tokens(line[2])
+            if len(parts) != 1 or not parts[0].isdecimal():
+                return None
+            action = ("goto:" if line[1].startswith("перейди") else "replace:") + parts[0]
+        if phrase.startswith("найди переменную "):
+            name = VALUES.get(phrase.split()[-1])
+            if name in ("x", "y", "s", "z"):
+                action = "find:" + name
+        action = action or intent(phrase)
+        if not action:
+            return None
+        actions.append(action)
+    return ";".join(actions)
 
 
 class Listener(QThread):
@@ -108,6 +163,8 @@ class Listener(QThread):
             self.message = "Повторите · " + self.heard[:23]
 
     def run(self):
+        from time import sleep
+        sleep(.22)
         try:
             model()
         except FileNotFoundError:
@@ -137,6 +194,8 @@ class Listener(QThread):
                 self.listening.emit()
                 deadline = monotonic() + 6
                 live = self.mode == "captions"
+                if self.mode == "wake":
+                    deadline = float("inf")
                 while (live and not self.single_caption) or monotonic() < deadline:
                     if self.isInterruptionRequested():
                         break
@@ -152,6 +211,9 @@ class Listener(QThread):
                                 break
                         else:
                             self.interpret(recognizer.Result())
+                            if self.mode == "wake" and not self.action:
+                                self.message = "Команда не распознана"
+                                continue
                             return
                     elif live:
                         self.caption.emit(json.loads(recognizer.PartialResult())["partial"], False)

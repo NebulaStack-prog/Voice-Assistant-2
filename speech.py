@@ -2,7 +2,7 @@
 import os
 import re
 import json
-from time import sleep
+from time import sleep, monotonic
 from pathlib import Path
 import subprocess
 import sys
@@ -129,15 +129,24 @@ class Narrator(QThread):
 
 class Speech(QTextToSpeech):
     fallback = Signal()
+    starting = Signal()
 
     def __init__(self, owner):
         super().__init__(owner)
         self.prefs = owner.preferences
+        self.stopped_at = monotonic()
+        self.stateChanged.connect(self.mark_state)
         self.active = None
         self.jobs = set()
         self.last = ""
         self.default_voice = None
         self.retried = False
+
+    def mark_state(self, *args):
+        self.stopped_at = monotonic()
+
+    def quiet(self):
+        return not self.jobs and self.state() in (self.State.Ready, self.State.Error) and monotonic()-self.stopped_at > .5
 
     def configure(self):
         if self.default_voice is None:
@@ -200,6 +209,7 @@ class Speech(QTextToSpeech):
 
     def say(self, text, retry=False):
         self.stop()
+        self.starting.emit()
         self.last = text
         self.retried = retry
         text = pronounce(text, self.prefs.value("tts/literal", False, type=bool))
@@ -220,6 +230,7 @@ class Speech(QTextToSpeech):
         worker.start()
 
     def finished_job(self):
+        self.mark_state()
         job = self.sender()
         self.jobs.discard(job)
         job.deleteLater()

@@ -190,7 +190,10 @@ class FocusIndicator(QObject):
 from workspace import Workspace, CodeField
 
 
-class Window(Workspace, QWidget):
+from commands import Commands
+
+
+class Window(Workspace, Commands, QWidget):
     def __init__(self, preferences=None):
         super().__init__()
         app = QApplication.instance()
@@ -420,6 +423,7 @@ class Window(Workspace, QWidget):
             self.feedback.append(b)
         self.clear_rating()
         self.preferences_menu = QMenu(self)
+        self.setup_commands()
         self.preferences_menu.addAction("Курс · Ctrl+T", self.study)
         self.preferences_menu.addAction("Тренажёр печати · Ctrl+Y", lambda: self.study("type"))
         self.preferences_menu.addAction("Прогресс · Ctrl+P", lambda: self.study("report"))
@@ -497,6 +501,7 @@ class Window(Workspace, QWidget):
             QMessageBox.information(self, "Ирина", "Дождитесь завершения установки голоса.")
             event.ignore()
             return
+        self.wake_timer.stop()
         self.cancel_voice()
         if self.listener is not None:
             self.listener.wait()
@@ -971,14 +976,15 @@ class Window(Workspace, QWidget):
         if self.auto.isChecked():
             self.say(result)
 
-    def toggle_voice(self, mode="command"):
+    def toggle_voice(self, mode="command", target=None):
         if self.listener is not None:
             self.cancel_voice()
             return
         self.speech.stop()
         self.voice_cancelled = False
         self.listener = Listener(self)
-        self.listener.mode = "dictate" if mode == "dictate" else "command"
+        self.target_window = target
+        self.listener.mode = mode if mode in ("dictate", "wake", "context") else "command"
         self.listener.listening.connect(self.voice_ready)
         self.listener.finished.connect(self.voice_finished)
         self.mic.setIcon(icon("stop", "#ffba75"))
@@ -989,6 +995,9 @@ class Window(Workspace, QWidget):
 
     def voice_ready(self):
         if self.listener is not None and not self.voice_cancelled:
+            if self.listener.mode == "wake":
+                self.pose("curious", "Микрофон · жду «Нести»")
+                return
             self.pose("curious", "Слушаю…")
             QApplication.beep()
 
@@ -1005,23 +1014,16 @@ class Window(Workspace, QWidget):
         self.mic.setIcon(icon("mic"))
         self.mic.setToolTip("Голосовая команда · F8. Справка · F1")
         self.mic.setAccessibleName("Голосовая команда, F8")
-        if not self.voice_cancelled and self.isActiveWindow():
+        target, self.target_window = self.target_window, None
+        if worker.mode != "wake":
+            QApplication.beep()
+        if not self.voice_cancelled and (target or self).isActiveWindow():
             self.pose("ready", "Готово")
-            if worker.action and worker.mode == "dictate":
-                self.confirm_line(worker.action)
-            elif worker.action:
-                if worker.action in ("run", "new", "reset") and worker.heard:
-                    if not self.confirm_action(worker.action, worker.heard):
-                        return
-                self.voice_action(worker.action)
-            else:
-                self.pose("error", worker.message)
-                if self.auto.isChecked():
-                    self.say(worker.message)
+            self.dispatch(worker, target)
 
     def confirm_action(self, action, phrase):
         question = {"run": "Запустить программу?", "new": "Создать новую программу?",
-                    "reset": "Сбросить отладку?"}[action]
+                    "reset": "Сбросить отладку?", "delete": "Удалить строку?", "undo": "Отменить правку?"}[action]
         box = QMessageBox(self)
         box.setWindowTitle("Голосовая команда")
         box.setTextFormat(Qt.TextFormat.PlainText)
@@ -1037,6 +1039,8 @@ class Window(Workspace, QWidget):
         return box.clickedButton() is yes
 
     def voice_action(self, action):
+        if self.extra_command(action):
+            return
         if action in ("next", "previous"):
             if self.panel.isHidden():
                 self.switch(True)
@@ -1078,6 +1082,7 @@ class Window(Workspace, QWidget):
 
     def escape(self):
         if self.listener is not None:
+            self.wake.setChecked(False)
             self.cancel_voice()
             return
         if not self.panel.isHidden():
