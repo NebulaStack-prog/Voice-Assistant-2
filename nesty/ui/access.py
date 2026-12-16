@@ -80,7 +80,7 @@ def reveal_control(widget):
                     bar.setValue(bar.value() + start - 4)
                 elif start + span > room - 4:
                     bar.setValue(bar.value() + start + span - room + 4)
-            return
+            # Continue through outer scroll areas at high zoom.
         parent = parent.parentWidget()
 
 

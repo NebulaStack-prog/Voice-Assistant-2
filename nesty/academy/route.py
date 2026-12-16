@@ -106,7 +106,7 @@ class Route(QWidget):
         root.setSpacing(12)
         self.title = QLabel()
         self.title.setWordWrap(True)
-        self.title.setStyleSheet(f"font-size:{self.px(24)}px; font-weight:700;")
+        self.title.setStyleSheet(f"font-size:{min(42, self.px(24))}px; font-weight:700;")
         root.addWidget(self.title)
         self.resume = QPushButton("Продолжить обучение")
         self.resume.setAutoDefault(False)
@@ -192,7 +192,8 @@ class Route(QWidget):
         unit = self.units[row]
         self.group = [t for t in CATALOG if t.unit == unit]
         done = sum(bool(self.study.progress.state(t)[4]) for t in self.group)
-        self.title.setText(f"{unit}   ·   {done} из {len(self.group)}")
+        title = unit if self.owner.factor < 1.5 else f"Раздел {row+1}"
+        self.title.setText(f"{title}   ·   {done} из {len(self.group)}")
         next_task = self.target if unit == self.target.unit else next(
             (task for task in self.group if not self.study.progress.state(task)[4]), self.group[0])
         self.resume.setText("Продолжить   ·   Enter" if next_task == self.target else "Начать раздел   ·   Enter")

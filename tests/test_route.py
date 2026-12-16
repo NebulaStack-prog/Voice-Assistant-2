@@ -80,3 +80,22 @@ class MapTests(unittest.TestCase):
             ("binary-2", "110 байт", "один один ноль")]:
             self.assertFalse(INDEX[key].assess(wrong)[0])
             self.assertTrue(INDEX[key].assess(valid)[0])
+
+    def test_large_text_keeps_selected_stop_visible(self):
+        from nesty.ui.access import reflow
+        self.d.accept()
+        self.w.change_display("dark", 300)
+        d = Study(self.w)
+        self.addCleanup(d.accept)
+        d.show_map()
+        reflow(d)
+        d.show()
+        d.activateWindow()
+        self.app.processEvents()
+        d.route.sections.setCurrentRow(d.route.sections.count()-1)
+        self.app.processEvents()
+        stop = d.route.nodes[-1]
+        stop.setFocus()
+        QTest.qWait(40)
+        self.assertTrue(stop.hasFocus())
+        self.assertFalse(stop.visibleRegion().isEmpty())
