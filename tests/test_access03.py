@@ -38,3 +38,38 @@ class AccessTests(unittest.TestCase):
             self.assertEqual(w.preferences.value("tts/volume", type=int), 72)
             settings.reject()
             w.close()
+
+    def test_light_toolbar_uses_dark_icons(self):
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as d:
+            w = Window(QSettings(d+"/prefs.ini", QSettings.Format.IniFormat))
+            w.change_display("light", 150)
+            for button in (w.mic, w.options, w.open_editor, w.course_button):
+                img = button.icon().pixmap(32, 32).toImage()
+                ink = [img.pixelColor(i, j) for i in range(img.width()) for j in range(img.height())
+                       if img.pixelColor(i, j).alpha() > 200]
+                self.assertTrue(ink)
+                self.assertEqual(ink[0].lightness() > 128, button is w.course_button)
+            w.close()
+
+    def test_scroll_reveals_entire_field(self):
+        from PySide6.QtWidgets import QPlainTextEdit, QScrollArea, QWidget
+        from access import reveal_control
+        app = QApplication.instance() or QApplication([])
+        area = QScrollArea()
+        area.resize(310, 210)
+        page = QWidget()
+        page.resize(260, 850)
+        answer = QPlainTextEdit(page)
+        answer.setGeometry(6, 460, 240, 135)
+        area.setWidget(page)
+        area.show()
+        area.activateWindow()
+        answer.setFocus()
+        app.processEvents()
+        area.verticalScrollBar().setValue(310)
+        reveal_control(answer)
+        bottom = answer.mapTo(area.viewport(), answer.rect().bottomRight()).y()
+        self.assertLess(bottom, area.viewport().height())
+        self.assertGreaterEqual(bottom, answer.height()-1)
+        area.close()

@@ -40,7 +40,8 @@ class Study(QDialog):
         self.exam = []
         self.answers = []
         self.exam_finished = False
-        self.setMinimumSize(400, 460)
+        narrow = self.screen().availableGeometry().width() < 450*owner.factor
+        self.setMinimumSize(220 if narrow else 400, 460)
         self.setWindowTitle("Nesty · Курс информатики и программирования")
         self.setStyleSheet("""
             QDialog {background:#0d192b;}
@@ -52,19 +53,24 @@ class Study(QDialog):
             QComboBox[keyboardFocus=true]:focus, QPushButton[keyboardFocus=true]:focus, QPlainTextEdit[keyboardFocus=true]:focus {border:2px solid #ffcd68;}
         """)
         self.setStyleSheet(self.styleSheet().replace("#0d192b", owner.bg).replace("#20324d", owner.bg)
-                           .replace("#132238", owner.bg).replace("#8ef6e3", owner.fg))
+                           .replace("#132238", owner.bg).replace("#8ef6e3", owner.fg)
+                           .replace("#ffcd68", owner.focus_color) +
+                           f"QPlainTextEdit[keyboardFocus=true]:focus {{border:2px solid {owner.field_focus()};}}")
         area = self.screen().availableGeometry()
         self.resize(min(880, area.width()-24), min(760, area.height()-48))
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 10, 12, 10)
         layout.setSpacing(4)
-        top = QHBoxLayout()
+        top = QVBoxLayout() if narrow else QHBoxLayout()
         self.heading = QLabel("NESTY   /   Практика")
         self.heading.setObjectName("heading")
+        self.heading.setWordWrap(narrow)
+        self.heading.setStyleSheet(f"font-size:{round(19*owner.factor)}px")
         self.heading.setTextFormat(Qt.TextFormat.PlainText)
         top.addWidget(self.heading)
         top.addStretch()
         self.points = QLabel()
+        self.points.setWordWrap(narrow)
         top.addWidget(self.points)
         layout.addLayout(top)
         self.bar = QProgressBar()
@@ -94,6 +100,8 @@ class Study(QDialog):
         for field, stretch in [(self.prompt, 4), (self.entry, 2), (self.feedback, 2)]:
             field.setTabChangesFocus(True)
             field.setMinimumHeight(44)
+            if area.height() < 520:
+                field.setMaximumHeight(max(110, (area.height()-70)*2//3))
             layout.addWidget(field, stretch)
         self.grid = QGridLayout()
         self.grid.setSpacing(4)
@@ -157,7 +165,7 @@ class Study(QDialog):
         self.rearrange()
 
     def rearrange(self):
-        columns = max(2, min(5, int((self.width()-24) // (215*self.owner.factor))))
+        columns = max(1, min(5, int((self.width()-24) // (215*self.owner.factor))))
         for idx in range(5):
             self.grid.setColumnMinimumWidth(idx, round(192*self.owner.factor) if idx < columns else 0)
         if columns != getattr(self, "columns", 0):

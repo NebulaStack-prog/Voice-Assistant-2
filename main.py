@@ -149,6 +149,7 @@ def button(name, action, symbol=None, primary=False, compact=False):
     b.setCursor(Qt.CursorShape.PointingHandCursor)
     b.clicked.connect(action)
     if symbol:
+        b.setProperty('iconName', symbol)
         b.setIcon(icon(symbol, "#08232c" if primary else "#d3e2f5"))
         b.setIconSize(QSize(18, 18))
     if compact:
@@ -780,6 +781,22 @@ class Window(Workspace, Commands, Access, QWidget):
         else:
             self.clear_draft()
 
+    def recolor_buttons(self):
+        for control in self.findChildren(QPushButton):
+            symbol = control.property("iconName")
+            if not symbol:
+                continue
+            primary = control.objectName() == "primary"
+            ink = self.fg
+            if primary:
+                ink = "#08232c" if self.theme == "dark" else self.bg
+            if control is self.mic and self.listener:
+                symbol = "stop"
+            control.setIcon(icon(symbol, ink))
+            if control.objectName() != "tool":
+                side = round(18*self.factor)
+                control.setIconSize(QSize(side, side))
+
     def apply_access(self):
         size = self.text_size()
         colors = "color:white; background:black; border:2px solid white;" if self.contrast.isChecked() else ""
@@ -787,7 +804,7 @@ class Window(Workspace, Commands, Access, QWidget):
             colors = self.field_colors()
         for field in (self.editor, self.output):
             field.setStyleSheet(f"QPlainTextEdit {{font-size:{size}px; {colors}}}"
-                                "QPlainTextEdit[keyboardFocus=true]:focus {border:2px solid #ffca60;}")
+                                f"QPlainTextEdit[keyboardFocus=true]:focus {{border:2px solid {self.field_focus()};}}")
         self.speech.configure()
         if hasattr(self, "caption"):
             self.caption.setStyleSheet(f"font-size:{round((16 if self.large.isChecked() else 13)*getattr(self, 'factor', 1))}px")
@@ -987,7 +1004,7 @@ class Window(Workspace, Commands, Access, QWidget):
         self.listener.mode = mode if mode in ("dictate", "wake", "context") else "command"
         self.listener.listening.connect(self.voice_ready)
         self.listener.finished.connect(self.voice_finished)
-        self.mic.setIcon(icon("stop", "#ffba75"))
+        self.mic.setIcon(icon("stop", self.fg))
         self.mic.setToolTip("Отменить · F8 или Esc")
         self.mic.setAccessibleName("Отменить прослушивание, F8")
         self.pose("thinking", "Подготовка…")
@@ -1011,7 +1028,7 @@ class Window(Workspace, Commands, Access, QWidget):
         worker = self.listener
         self.listener = None
         worker.deleteLater()
-        self.mic.setIcon(icon("mic"))
+        self.mic.setIcon(icon("mic", self.fg))
         self.mic.setToolTip("Голосовая команда · F8. Справка · F1")
         self.mic.setAccessibleName("Голосовая команда, F8")
         target, self.target_window = self.target_window, None

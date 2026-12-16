@@ -69,7 +69,8 @@ class Academy(QDialog):
             QComboBox[keyboardFocus=true]:focus, QCheckBox[keyboardFocus=true]:focus {border:2px solid #ffca60;}
         """)
         self.setStyleSheet(self.styleSheet().replace("#101b2c", owner.bg).replace("#223651", owner.bg)
-                           .replace("#74eade", owner.fg).replace("color:white", "color:"+owner.fg))
+                           .replace("#74eade", owner.fg).replace("color:white", "color:"+owner.fg)
+                           .replace("#ffca60", owner.focus_color))
         self.resize(min(620, self.screen().availableGeometry().width()), 480)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 14, 20, 16)
@@ -160,9 +161,10 @@ class Academy(QDialog):
     def preview(self):
         large = self.modes[1][0].isChecked()
         contrast = self.modes[2][0].isChecked()
-        self.practice.setStyleSheet(f"font-size:{20 if large else 16}px;" +
-                                    ("background:black;color:white" if contrast else ""))
-        self.task.setStyleSheet(f"font-size:{19 if large else 16}px;")
+        factor = self.owner.factor
+        self.practice.setStyleSheet(f"font-size:{round((20 if large else 16)*factor)}px;" +
+                                    ("background:black;color:white" if contrast else self.owner.field_colors()))
+        self.task.setStyleSheet(f"font-size:{round((19 if large else 16)*factor)}px;")
         if self.task.width() > 200:
             self.task.setMinimumHeight(max(0, self.task.heightForWidth(self.task.width())))
 

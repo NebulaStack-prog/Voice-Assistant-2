@@ -38,6 +38,8 @@ class FocusIndicator(QObject):
             self.mark(QApplication.focusWidget())
         elif kind == QEvent.Type.FocusIn:
             self.mark(widget)
+            if self.keyboard and isinstance(widget, QWidget):
+                QTimer.singleShot(0, widget, lambda: reveal_control(widget))
         if not isinstance(widget, QWidget):
             return False
         if kind == QEvent.Type.Show and isinstance(widget, (QPushButton, QCheckBox, QComboBox,
@@ -57,6 +59,29 @@ class FocusIndicator(QObject):
             return False
         key = QKeySequence(event.keyCombination()).toString()
         return owner.common_action(key, window)
+
+
+def reveal_control(widget):
+    """Qt may expose only the text caret in a scroll area. Show the control too."""
+    if not widget.hasFocus():
+        return
+    parent = widget.parentWidget()
+    while parent:
+        if isinstance(parent, QScrollArea):
+            viewport = parent.viewport()
+            point = widget.mapTo(viewport, widget.rect().topLeft())
+            for bar, start, span, room in (
+                (parent.verticalScrollBar(), point.y(), widget.height(), viewport.height()),
+                (parent.horizontalScrollBar(), point.x(), widget.width(), viewport.width()),
+            ):
+                if span > room - 8:
+                    continue
+                if start < 4:
+                    bar.setValue(bar.value() + start - 4)
+                elif start + span > room - 4:
+                    bar.setValue(bar.value() + start + span - room + 4)
+            return
+        parent = parent.parentWidget()
 
 
 def reflow(dialog):
@@ -194,19 +219,33 @@ class Access:
             self.fg, self.bg = "#101c32", "#f7faff"
         elif self.theme == "custom":
             self.fg, self.bg = prefs.value("foreground", "#ffffff"), prefs.value("background", "#000000")
+        self.focus_color = {"dark": "#ffca60", "light": "#963600"}.get(self.theme, self.fg)
         size = round(14*self.factor)
         extra = f"""
         QWidget, QMenu, QComboBox, QCheckBox, QPushButton, QLabel {{font-size:{size}px; color:{self.fg};}}
-        QDialog, QMenu, QLineEdit, QSpinBox, QComboBox, QAbstractItemView, QScrollArea, QScrollArea > QWidget > QWidget {{background:{self.bg}; color:{self.fg};}}
+        QDialog, QInputDialog, QMessageBox, QMenu, QLineEdit, QSpinBox, QComboBox, QAbstractItemView, QScrollArea, QScrollArea > QWidget > QWidget {{background:{self.bg}; color:{self.fg};}}
         QMenu::item {{padding:4px 12px;}} QMenu {{ menu-scrollable: 1; }}
         QMenu::item:selected, QComboBox QAbstractItemView::item:selected {{color:white; background:#245692;}}
-        QPushButton:focus[keyboardFocus=true], QCheckBox[keyboardFocus=true]:focus, QComboBox[keyboardFocus=true]:focus, QLineEdit[keyboardFocus=true]:focus {{border:2px solid #ee9e14;}}
-        """.replace(":focus[keyboardFocus=true]", "[keyboardFocus=true]:focus")
+        QPlainTextEdit {{background:{self.bg};color:{self.fg};selection-color:white;selection-background-color:#275ca1;}}
+        QScrollArea {{border:none;}}
+        """
         if self.theme != "dark":
             extra += f"""QPushButton, QPushButton:hover {{color:{self.fg};background:{self.bg};border:2px solid {self.fg};}}
-                       QPushButton#primary {{background:{self.fg}; color:{self.bg};}}
+                       QPushButton#tool:hover {{background:{self.bg};}}
+                       QPushButton#primary, QPushButton#primary:hover {{background:{self.fg}; color:{self.bg};}}
                        QLabel#brand {{color:{self.fg};}}"""
+        extra += f"""
+        QPushButton[keyboardFocus=true]:focus, QPushButton#primary[keyboardFocus=true]:focus,
+        QPushButton#tool[keyboardFocus=true]:focus, QCheckBox[keyboardFocus=true]:focus,
+        QComboBox[keyboardFocus=true]:focus, QLineEdit[keyboardFocus=true]:focus,
+        QPlainTextEdit[keyboardFocus=true]:focus, QListWidget[keyboardFocus=true]:focus,
+        QSlider[keyboardFocus=true]:focus {{border:2px solid {self.focus_color};}}
+        QPushButton#primary[keyboardFocus=true]:focus {{background:{self.focus_color};color:{self.bg};}}
+        """
+        if self.theme == "custom":
+            extra += f"QPushButton[keyboardFocus=true]:focus {{background:{self.bg}; color:{self.fg}; border:3px dashed {self.fg};}}"
         self.setStyleSheet(self.base_style + extra)
+        self.recolor_buttons()
         for b in self.findChildren(QPushButton, "tool"):
             side = round(34*self.factor)
             b.setFixedSize(side, side)
@@ -227,8 +266,14 @@ class Access:
                 shell.setContentsMargins(0, 0, 0, 0)
                 shell.addWidget(scroll)
                 self.small_scroll = scroll
-            self.small_scroll.widget().setMinimumSize(round(400*self.factor), round(390*self.factor))
+        if hasattr(self, "small_scroll"):
+            self.small_scroll.widget().setMinimumSize(round(335*self.factor), round(375*self.factor))
         self.update()
+
+    def field_focus(self):
+        if self.contrast.isChecked():
+            return "#ffca60"
+        return getattr(self, "focus_color", "#ffca60")
 
     def field_colors(self):
         if self.contrast.isChecked() or self.theme == "dark":
