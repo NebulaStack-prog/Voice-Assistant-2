@@ -44,8 +44,20 @@ jobs:
         run: |
           $p = Start-Process -FilePath ./dist/NESTY/NESTY.exe -ArgumentList '--check-voice' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Voice check failed" }
-      - name: Build and verify per-user installer
-        timeout-minutes: 8
+      - name: Get the Nesty 0.2 source for upgrade testing
+        uses: actions/checkout@v5
+        with:
+          ref: e521b3219c5bd3481b96a45ad1d189f7c75475d1
+          path: previous
+          persist-credentials: false
+      - name: Build the previous version with the same Russian model
+        working-directory: previous
+        shell: pwsh
+        run: |
+          Copy-Item ../vosk-model-small-ru-0.22 -Destination . -Recurse
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name NESTY --collect-submodules PySide6.QtTextToSpeech --collect-all vosk --collect-all _sounddevice_data --hidden-import _cffi_backend --add-data "vosk-model-small-ru-0.22:vosk-model-small-ru-0.22" --add-data "VOSK-LICENSE.txt:." main.py
+      - name: Check 0.2 to 0.3 upgrade and repeat installation in a Cyrillic directory
+        timeout-minutes: 12
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
@@ -53,21 +65,38 @@ jobs:
             choco install innosetup -y --no-progress
             if ($LASTEXITCODE) { throw "Inno Setup installation failed" }
           }
+          $location = "$env:LOCALAPPDATA\Programs\Учебный класс\Nesty"
+          $installed = Join-Path $location 'NESTY.exe'
+          function Install-NestyBuild([string] $setup) {
+            $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="' + $location + '"'
+            $installer = Start-Process -FilePath $setup -ArgumentList $arguments -Wait -PassThru
+            if ($installer.ExitCode) { throw "Setup failed for $setup" }
+          }
+          function Test-NestyInstall([string] $mode) {
+            $check = Start-Process -WorkingDirectory $location -FilePath $installed -ArgumentList $mode -Wait -PassThru
+            if ($check.ExitCode) { throw "Installed app failed $mode" }
+          }
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          Push-Location previous
+          & $iscc Nesty.iss
+          if ($LASTEXITCODE) { throw "0.2 installer compilation failed" }
+          Install-NestyBuild (Resolve-Path ./dist/Nesty-Setup.exe).Path
+          Test-NestyInstall '--check-voice'
+          python -c "from PySide6.QtCore import QSettings; from curriculum import Progress, COURSE; s=QSettings('NESTIMS','Nesty'); Progress(s).record(COURSE[0],True,today=735000); s.setValue('draft/source','print 42'); s.sync()"
+          if ($LASTEXITCODE) { throw "0.2 profile setup failed" }
+          Pop-Location
           & $iscc Nesty.iss
           if ($LASTEXITCODE) { throw "Installer compilation failed" }
-          $installer = Start-Process ./dist/Nesty-Setup.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
-          if ($installer.ExitCode) { throw "Setup failed" }
-          $installed = "$env:LOCALAPPDATA/Programs/Nesty/NESTY.exe"
-          $check = Start-Process $installed -ArgumentList '--check-voice' -Wait -PassThru
-          if ($check.ExitCode) { throw "Installed app failed smoke test" }
-          python -c "from PySide6.QtCore import QSettings; s=QSettings('NESTIMS','Nesty'); s.setValue('study/io-0','[1,1,1,735001,735000]'); s.setValue('answers/io-1','черновик'); s.setValue('draft/source','print 42'); s.sync()"
-          $again = Start-Process ./dist/Nesty-Setup.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
-          if ($again.ExitCode) { throw "Reinstall failed" }
-          $env:QT_QPA_PLATFORM = 'offscreen'
-          $ui = Start-Process $installed -ArgumentList '--check-ui' -Wait -PassThru
-          if ($ui.ExitCode) { throw "Profile restoration or UI check failed" }
-          Get-Item dist/Nesty-Setup.exe | Select-Object Name,Length
-          Get-FileHash dist/Nesty-Setup.exe -Algorithm SHA256
+          $setup = (Resolve-Path ./dist/Nesty-Setup.exe).Path
+          Install-NestyBuild $setup
+          Test-NestyInstall '--check-voice'
+          python -c "from PySide6.QtCore import QSettings; s=QSettings('NESTIMS','Nesty'); assert s.value('draft/source')=='print 42'; s.setValue('answers/io-1','черновик'); s.sync()"
+          if ($LASTEXITCODE) { throw "0.2 draft missing after upgrade" }
+          Test-NestyInstall '--check-ui'
+          Install-NestyBuild $setup
+          Test-NestyInstall '--check-ui'
+          Write-Output "Installer bytes $((Get-Item $setup).Length)"
+          Write-Output "Installer SHA256 $((Get-FileHash $setup -Algorithm SHA256).Hash)"
       - uses: actions/upload-artifact@v4
         with:
           name: Nesty-0.3-Windows-x64
