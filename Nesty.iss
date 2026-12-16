@@ -30,6 +30,10 @@ Source: "README.md"; DestDir: "{app}"; DestName: "Nesty.txt"; Flags: ignoreversi
 
 Source: "lessons\*.json"; DestDir: "{app}\lessons"; Flags: ignoreversion
 
+Source: "CHANGELOG.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "ROADMAP.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "docs\*.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+
 [Tasks]
 Name: "desktop"; Description: "Создать ярлык на рабочем столе"
 Name: "microphone"; Description: "Установить русскую модель Vosk для голосовых команд и субтитров"
