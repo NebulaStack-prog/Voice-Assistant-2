@@ -1,95 +1,70 @@
-# Voice Assistant 2
+# Nesty · Voice Assistant 2
 
-<p align="center">
-  <img src="./VA2.jpg" alt="Nesty, the Voice Assistant 2 mascot" width="300">
-</p>
+<p align="center"><img src="assets/VA2.png" width="210" alt="Nesty mascot"></p>
 
 > Write a line. Hear it run.
+
+**Nesty** helps blind and low-vision students learn programming with a keyboard, spoken feedback and an interactive course map. Step through a loop, listen to changes in variables, then go back one step to hear what changed.
+
+[Руководство на русском](docs/guide.md) · [Windows builds](https://github.com/NebulaStack-prog/Voice-Assistant-2/actions/workflows/ci.yml?query=branch%3Amain) · [Testing](docs/testing.md)
 
 | Project Information | Details |
 | --- | --- |
 | Project ID | NS-027 |
-| Direction | Social |
+| Direction | [NebulaStack Social](https://github.com/NebulaStack-prog/NebulaStack-Social) |
 | Development Phase | Phase III |
-| Version | MVP 0.1 |
-| Platform | Windows |
-| Language | Python |
+| Version | 0.4 preview |
+| Platform | Windows x64 · Russian interface |
 | Status | Testing |
 
-## 📖 Overview
+## Academy
 
-**Nesty** helps blind and low-vision learners write, run and debug their first programs. You can listen to a line of code, step through a loop and hear how a variable changes with each step.
+Press **Ctrl+T** to open the map. Press **Enter** to resume or choose any of the 20 sections. All 175 exercises work without a microphone. The editor supports NLang and a restricted educational subset of Python.
 
-Nesty is the first project in **NebulaStack Social**. Its interface, spoken guidance and voice commands are in Russian.
+![Course map with section navigation and numbered lesson buttons](docs/course.png)
 
-## 📋 Key Features
+| Key | Action |
+| --- | --- |
+| Alt+1 / Alt+2 | Focus sections or exercises on the map |
+| Arrows / Enter | Select and open a lesson |
+| Ctrl+Enter | Check the answer or advance |
+| Esc | Return to the map from a regular lesson, then exit |
+| Ctrl+E | Open the editor from the home screen |
+| F7 / Alt+F7 | Step forward or back through code |
+| Ctrl+Shift+S / Ctrl+Shift+M | Stop speech or toggle built-in narration |
+| F2 | Adjust accessibility, voice and display settings |
 
-The [voice preview](https://github.com/NebulaStack-prog/Voice-Assistant-2/tree/feature/nlang-files) includes the following tools.
+## Install
 
-- **Nesty Academy** – guided lessons with spoken instructions and hands-on exercises.
+Download the installer artifact from a successful Windows build while signed into GitHub. Extract the ZIP and run `Nesty-Setup.exe`. This preview installer is unsigned. The optional microphone component uses local Russian speech recognition. Test screen reader compatibility on your device before classroom use.
 
-- **Code editor** – write NLang or a learning subset of Python and inspect each step of a program.
+## Run from source
 
-- **Voice input** – give a command or dictate a line of code, then review it before inserting it.
-
-- **Document reader** – listen to selected text or an entire TXT, Markdown, DOCX or text-based PDF file.
-
-- **Live captions** – transcribe speech and save the transcript as a text file.
-
-- **Display and speech settings** – choose larger text, a high-contrast editor or slower speech.
-
-## 💻 Installation
-
-### Voice preview
-
-Use Git and Python 3.12 on Windows. Run these commands in PowerShell to install the preview in a separate folder.
+In PowerShell, from the repository root with Python 3.12 installed, run
 
 ```powershell
-git clone --branch feature/nlang-files https://github.com/NebulaStack-prog/Voice-Assistant-2.git Nesty-Preview
-Set-Location Nesty-Preview
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe prepare_voice.py
 .\.venv\Scripts\python.exe main.py
 ```
 
-The first voice setup downloads the Russian Vosk model. Speech recognition then runs locally. For spoken feedback, select an available Russian voice in Windows.
+For voice input, run `.\.venv\Scripts\python.exe prepare_voice.py` once. To install offline, place `vosk-model-small-ru-0.22.zip` beside the script first. The installer checks the archive checksum.
 
-### Original prototype
+Run tests with `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`.
 
-The default branch contains the [original keyboard and speech prototype](./NESTY_AI_MVP/README.md). It reads code and results aloud. Microphone input and Nesty Academy are available in the voice preview.
+## Source guide
 
-## ⌨️ Getting Started
-
-In the voice preview, press **Enter** to start the first lesson or **Ctrl + H** to return to it later. Press **F8** and say “Открой редактор”, or press **Ctrl + E**. Run the example with **Ctrl + R** and listen to the result with **Ctrl + Shift + L**.
-
-| Shortcut | Action in the voice preview |
+| Location | Purpose |
 | --- | --- |
-| Ctrl + H | Open Nesty Academy |
-| Ctrl + E | Switch between Nesty and the editor |
-| F8 | Listen for a command or toggle the microphone in captions |
-| F9 | Dictate a line of code |
-| Ctrl + R | Run the program |
-| F7 | Step through the program |
-| Ctrl + L | Read code or document text aloud |
-| Ctrl + Shift + L | Read the result aloud |
-| Ctrl + Shift + S | Stop speech |
-| Ctrl + D | Open the document reader |
-| Ctrl + M | Open live captions |
-| F2 | Open settings |
+| [main.py](main.py) | Start the application |
+| [nesty/window.py](nesty/window.py) | Main window and application lifecycle |
+| [academy](nesty/academy) | Course map, lessons, assessment and progress |
+| [editor](nesty/editor) | Editor, interpreter and step history |
+| [audio](nesty/audio) | Voice settings, speech, recognition and commands |
+| [ui](nesty/ui) | Accessibility, reader and mascot |
+| [core](nesty/core) | Profiles, documents, diagnostics and optional integrations |
+| [lessons](lessons) | Example classroom assignments |
 
-## 🛠 Technology Stack
-
-| Component | Technology |
-| --- | --- |
-| Desktop interface | Python · PySide6 |
-| Speech output | Qt TextToSpeech |
-| Voice input | Vosk · sounddevice |
-| Document processing | pypdf · defusedxml |
-| Windows build | GitHub Actions · PyInstaller |
-
-## 📸 Screenshot
-
-![Nesty home screen with the robot and buttons for emotions and the code editor](https://raw.githubusercontent.com/NebulaStack-prog/Voice-Assistant-2/1fe1212402c5d967254bda04b8eb69fff9db85e2/docs/nesty.png)
+[Reference](docs/reference.md) · [Changelog](CHANGELOG.md) · [NESTIMS Hub](https://github.com/NebulaStack-prog/NebulaStack-Hub)
 
 © NESTIMS

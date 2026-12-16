@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+build/
+dist/
+*.spec
+.pytest_cache/
+.env
+vosk-model-small-ru-0.22/
+
+vosk-model-small-ru-0.22.zip
