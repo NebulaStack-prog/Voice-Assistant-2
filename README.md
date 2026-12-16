@@ -1,6 +1,6 @@
 # Nesty · Voice Assistant 2
 
-<p align="center"><img src="VA2.jpg" width="210" alt="Nesty mascot"></p>
+<p align="center"><img src="assets/VA2.png" width="210" alt="Nesty mascot"></p>
 
 > Write a line. Hear it run.
 

@@ -160,7 +160,7 @@ class Route(QWidget):
 
     def refresh(self):
         t = self.study.task
-        if self.study.passed or (self.study.progress.state(t)[4] and not self.study.entry.toPlainText()):
+        if self.study.passed:
             t = next((x for x in CATALOG[CATALOG.index(t)+1:] if not self.study.progress.state(x)[4]),
                      self.study.progress.recommend())
         self.target = t
