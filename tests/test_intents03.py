@@ -22,3 +22,22 @@ class NaturalCommands(unittest.TestCase):
 
     def test_create(self):
         self.assertEqual(heard("создай переменную икс со значением пять"), "create:set x to 5")
+
+    def test_wake_requires_a_single_word_in_open_vocabulary(self):
+        from unittest.mock import patch
+        from voice import decoder, Listener
+        with patch("voice.model") as engine, patch("vosk.KaldiRecognizer") as recognizer:
+            decoder(16000, "wake")
+            recognizer.assert_called_once_with(engine.return_value, 16000)
+            recognizer.return_value.SetWords.assert_called_once_with(True)
+        worker = Listener()
+        worker.mode = "wake"
+        for text in ("насти", "запусти программу", "вместе", "нести книгу", "не надо"):
+            worker.interpret(json.dumps({"text": text, "result": [{"conf": 1.0}]}))
+            self.assertIsNone(worker.action)
+            self.assertEqual(worker.heard, "")
+        self.assertIsNone(command(json.dumps({"text":"нести", "result":[{"conf":.88}]}), "wake"))
+
+    def test_move_with_words_in_vosk_dictionary(self):
+        self.assertEqual(heard("переместить строку вверх"), "up")
+        self.assertEqual(heard("перенеси строку вниз"), "down")

@@ -39,6 +39,10 @@ COMMANDS = {
     "скопируй строку": "copy",
     "перемести строку вверх": "up",
     "перемести строку вниз": "down",
+    "переместить строку вверх": "up",
+    "переместить строку вниз": "down",
+    "перенеси строку вверх": "up",
+    "перенеси строку вниз": "down",
     "следующий блок": "nextblock",
     "история правок": "edits",
     "открой": "clarify",
@@ -95,19 +99,25 @@ def _load_model():
 
 def decoder(rate, mode="command"):
     from vosk import KaldiRecognizer
-    if mode == "captions":
-        return KaldiRecognizer(model(), rate)
+    if mode in ("captions", "wake"):
+        # A two-word grammar forces unrelated audio into the nearest candidate.
+        # Require the full decoder to hear the wake word in isolation.
+        recognizer = KaldiRecognizer(model(), rate)
+        if mode == "wake":
+            recognizer.SetWords(True)
+        return recognizer
     phrases = dictation_examples() if mode == "dictate" else [*voice_examples(), *COMMANDS]
     if mode == "dictate":
         phrases.extend(s.replace("VAR", "икс").replace("NUM", "пять")
                        for group in CODE_EXAMPLES.values() for s in group.split("|"))
-    if mode == "wake":
-        phrases = ["нести", "насти"]
-    elif mode != "dictate":
+    else:
         phrases.extend(["создай переменную икс со значением пять", "нести", "потом", "затем", "и затем", "как бы", "ну", "в общем",
                         "перейди к строке", "измени строку", "замени строку", "найди переменную", *VALUES])
+    engine = model()
+    known = {w for p in phrases for w in p.split() if engine.vosk_model_find_word(w) >= 0}
+    phrases = [p for p in phrases if all(w in known for w in p.split())]
     grammar = json.dumps([*phrases, "[unk]"], ensure_ascii=False)
-    recognizer = KaldiRecognizer(model(), rate, grammar)
+    recognizer = KaldiRecognizer(engine, rate, grammar)
     recognizer.SetWords(True)
     return recognizer
 
@@ -129,7 +139,7 @@ def command(result, mode="command"):
                 return None
         return LINES.get(text) or parse_line(text) or code_intent(tokens(text))
     if mode == "wake":
-        return "awake" if text == "нести" and min(scores) >= .85 else None
+        return "awake" if text == "нести" and len(scores) == 1 and scores[0] >= .9 else None
     if re.search(r"\b(не|нет|отмена|нельзя|никогда|без)\b", text):
         return None
     if " или " in text or ("редактор" in text and "курс" in text and "затем" not in text):
@@ -173,8 +183,10 @@ class Listener(QThread):
     message = "Команда не распознана"
 
     def interpret(self, result):
-        self.heard = json.loads(result).get("text", "")
         self.action = command(result, self.mode)
+        if self.mode == "wake":
+            return
+        self.heard = json.loads(result).get("text", "")
         if not self.action and self.heard and "[unk]" not in self.heard:
             self.message = "Повторите · " + self.heard[:23]
 
