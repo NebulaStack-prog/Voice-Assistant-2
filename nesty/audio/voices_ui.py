@@ -5,7 +5,7 @@ import sys
 from PySide6.QtCore import QProcess, Qt
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QComboBox, QSlider, QPushButton,
                                QLabel, QCheckBox, QFileDialog, QMessageBox)
-from speech import available, model_config
+from nesty.audio.speech import available, model_config
 
 
 class VoiceSettings(QDialog):
@@ -41,6 +41,12 @@ class VoiceSettings(QDialog):
         literal.setChecked(self.prefs.value("tts/literal", False, type=bool))
         literal.toggled.connect(lambda value: self.prefs.setValue("tts/literal", value))
         box.addWidget(literal)
+        self.samples = QComboBox()
+        self.samples.setAccessibleName("Текст для сравнения голосов")
+        self.samples.addItem("Знакомство", "Привет! Я Нести. Начнём с примера или продолжим последний урок?")
+        self.samples.addItem("Объяснение", "Представьте коробку с надписью икс. Положите в неё пять фишек. Добавьте ещё две. Сколько фишек в коробке теперь?")
+        self.samples.addItem("Чтение кода", "Строка три. Если икс меньше или равно десяти. Отступ. Вывести икс плюс один.")
+        box.addWidget(self.samples)
         self.status = QLabel("Настройки сохраняются при изменении.")
         self.status.setWordWrap(True)
         box.addWidget(self.status)
@@ -87,7 +93,8 @@ class VoiceSettings(QDialog):
         if self.window_owner.silent.isChecked():
             self.status.setText("Встроенная речь отключена. Включите её через Ctrl+Shift+M.")
             return
-        self.window_owner.say("Привет! Изучаем Python. Команда print выводит результат.")
+        self.s.stop()
+        self.window_owner.say(self.samples.currentData())
 
     def add(self):
         path, _ = QFileDialog.getOpenFileName(self, "Выберите доверенную модель Piper", "", "Piper (*.onnx)")
@@ -106,7 +113,7 @@ class VoiceSettings(QDialog):
         if getattr(owner, "installation", None) is not None:
             self.status.setText("Установка уже идёт.")
             return
-        directory = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
+        directory = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[2]
         if sys.platform != "win32" or not (directory/"install_voice.cmd").is_file():
             self.status.setText("Установщик голоса доступен в версии Windows.")
             return

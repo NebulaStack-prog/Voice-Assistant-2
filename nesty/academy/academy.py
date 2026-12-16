@@ -4,9 +4,9 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtTextToSpeech import QTextToSpeech
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QHBoxLayout,
                                QLabel, QPlainTextEdit, QPushButton, QVBoxLayout)
-from engine import run, trace
-from robot import Robot
-from voice import Listener
+from nesty.editor.engine import run, trace
+from nesty.ui.robot import Robot
+from nesty.audio.voice import Listener
 
 
 LESSONS = [

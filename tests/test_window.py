@@ -10,7 +10,7 @@ from PySide6.QtCore import QRect, QSettings, Qt, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from main import MOODS, Window, side_for
+from nesty.window import MOODS, Window, side_for
 
 
 class WindowTests(unittest.TestCase):
@@ -90,13 +90,13 @@ class WindowTests(unittest.TestCase):
         w = self.w
         path = self.draft()
         self.assertIn("*", w.file_button.text())
-        with patch("main.QFileDialog.getSaveFileName", return_value=(str(path), "")):
+        with patch("nesty.window.QFileDialog.getSaveFileName", return_value=(str(path), "")):
             QTest.keyClick(w.editor, Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier)
         self.assertEqual(path.read_text(encoding="utf-8"), 'print "Привет"')
         self.assertFalse(w.editor.document().isModified())
         w.new_file()
         self.assertEqual(w.editor.toPlainText(), "")
-        with patch("main.QFileDialog.getOpenFileName", return_value=(str(path), "")):
+        with patch("nesty.window.QFileDialog.getOpenFileName", return_value=(str(path), "")):
             w.open_file()
         w.execute()
         self.assertEqual(w.output.toPlainText(), "Привет")
@@ -111,7 +111,7 @@ class WindowTests(unittest.TestCase):
 
     def test_cancel_save_on_new(self):
         self.draft()
-        with patch("main.QFileDialog.getSaveFileName", return_value=("", "")):
+        with patch("nesty.window.QFileDialog.getSaveFileName", return_value=("", "")):
             QTimer.singleShot(0, lambda: self.app.activeModalWidget().defaultButton().click())
             self.w.new_file()
         self.assertEqual(self.w.editor.toPlainText(), 'print "Привет"')
@@ -119,7 +119,7 @@ class WindowTests(unittest.TestCase):
 
     def test_failed_write(self):
         path = self.draft() / "missing.nlang"
-        with patch("main.QFileDialog.getSaveFileName", return_value=(str(path), "")), \
+        with patch("nesty.window.QFileDialog.getSaveFileName", return_value=(str(path), "")), \
                 patch.object(QMessageBox, "warning") as warn:
             self.assertFalse(self.w.save_file())
             warn.assert_called_once()
@@ -128,7 +128,7 @@ class WindowTests(unittest.TestCase):
 
     def test_bad_input(self):
         path = self.draft()
-        with patch("main.QFileDialog.getOpenFileName", return_value=(str(path), "")), \
+        with patch("nesty.window.QFileDialog.getOpenFileName", return_value=(str(path), "")), \
                 patch.object(QMessageBox, "warning") as warn:
             self.w.editor.document().setModified(False)
             for raw in (b"\xff", b"a"*50001, b"\0"):

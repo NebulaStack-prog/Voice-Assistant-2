@@ -4,9 +4,9 @@ from datetime import date
 import json
 import re
 
-from engine import run, trace
-from modules import extra_tasks
-from answers import judge
+from nesty.editor.engine import run, trace
+from nesty.academy.modules import extra_tasks
+from nesty.academy.answers import judge
 
 
 @dataclass(frozen=True)

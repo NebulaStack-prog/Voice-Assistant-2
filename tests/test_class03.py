@@ -1,5 +1,5 @@
 import unittest
-from courses import validate, tasks
+from nesty.academy.courses import validate, tasks
 
 
 class TestImport(unittest.TestCase):

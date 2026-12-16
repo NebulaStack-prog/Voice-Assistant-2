@@ -1,6 +1,6 @@
 import json
 import unittest
-from voice import command
+from nesty.audio.voice import command
 
 
 def heard(text, mode="command"):
@@ -25,8 +25,8 @@ class NaturalCommands(unittest.TestCase):
 
     def test_wake_requires_a_single_word_in_open_vocabulary(self):
         from unittest.mock import patch
-        from voice import decoder, Listener
-        with patch("voice.model") as engine, patch("vosk.KaldiRecognizer") as recognizer:
+        from nesty.audio.voice import decoder, Listener
+        with patch("nesty.audio.voice.model") as engine, patch("vosk.KaldiRecognizer") as recognizer:
             decoder(16000, "wake")
             recognizer.assert_called_once_with(engine.return_value, 16000)
             recognizer.return_value.SetWords.assert_called_once_with(True)

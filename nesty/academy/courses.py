@@ -5,8 +5,9 @@ import json
 from pathlib import Path
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QLineEdit,
                                QPlainTextEdit, QComboBox, QMessageBox, QFileDialog, QListWidget)
-import assignments
-from access import run_window
+from nesty.academy import assignments
+
+from nesty.ui.access import run_window
 
 
 def field(value, limit=1200, optional=False):

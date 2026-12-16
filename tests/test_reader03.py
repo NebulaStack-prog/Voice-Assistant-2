@@ -5,8 +5,8 @@ from pathlib import Path
 import unittest
 from PySide6.QtWidgets import QApplication
 from PySide6.QtCore import QSettings
-from main import Window
-from reading import Panel, read_document
+from nesty.window import Window
+from nesty.ui.reading import Panel, read_document
 
 
 class ReaderTests(unittest.TestCase):

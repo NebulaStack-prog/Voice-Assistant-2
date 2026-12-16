@@ -1,8 +1,8 @@
 import unittest
 
-from answers import judge
-from intelligence import Gateway, Request, Operation
-from curriculum import BY_KEY
+from nesty.academy.answers import judge
+from nesty.core.intelligence import Gateway, Request, Operation
+from nesty.academy.curriculum import BY_KEY
 
 
 class Assessment(unittest.TestCase):
@@ -45,7 +45,7 @@ class Assessment(unittest.TestCase):
         self.assertFalse(BY_KEY["io-0"].assess("Ввод – неправильный ответ.")[0])
 
     def test_conflicting_terms_and_units(self):
-        from curriculum import INDEX
+        from nesty.academy.curriculum import INDEX
         self.assertTrue(INDEX["bits-1"].assess("Двадцать четыре бита.")[0])
         ok, why = INDEX["bits-1"].assess("24 байта")
         self.assertFalse(ok)

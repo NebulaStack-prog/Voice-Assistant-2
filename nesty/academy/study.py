@@ -4,13 +4,14 @@ from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QGridLayout, QHBoxLayout,
                                QLabel, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
-                               QSizePolicy, QVBoxLayout)
-from curriculum import CATALOG as COURSE, INDEX as BY_KEY, Progress, explanation, Task
-from dictation import tokens
-from engine import spoken_code
-from answers import judge
-from studio import narrate_source
-from voice import Listener
+                               QSizePolicy, QVBoxLayout, QWidget, QStackedWidget)
+from nesty.academy.route import Route
+from nesty.academy.curriculum import CATALOG as COURSE, INDEX as BY_KEY, Progress, explanation, Task
+from nesty.audio.dictation import tokens
+from nesty.editor.engine import spoken_code
+from nesty.academy.answers import judge
+from nesty.editor.studio import narrate_source
+from nesty.audio.voice import Listener
 
 
 class Answer(QPlainTextEdit):
@@ -46,7 +47,7 @@ class Study(QDialog):
         self.setStyleSheet("""
             QDialog {background:#0d192b;}
             QLabel#heading {font-size:21px; font-weight:bold; color:#8ef6e3;}
-            QComboBox {background:#20324d; padding:6px; border:2px solid #536984;}
+            QComboBox {background:#20324d; padding:8px; border:1px solid #536984; border-radius:8px;}
             QComboBox QAbstractItemView {background:#132238; selection-background-color:#376688;}
             QProgressBar {background:#283c56; border:0; border-radius:4px;}
             QProgressBar::chunk {background:#71e8d1; border-radius:4px;}
@@ -57,20 +58,20 @@ class Study(QDialog):
                            .replace("#ffcd68", owner.focus_color) +
                            f"QPlainTextEdit[keyboardFocus=true]:focus {{border:2px solid {owner.field_focus()};}}")
         area = self.screen().availableGeometry()
-        self.resize(min(880, area.width()-24), min(760, area.height()-48))
+        self.resize(min(980, area.width()-24), min(760, area.height()-48))
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 10, 12, 10)
         layout.setSpacing(4)
         top = QVBoxLayout() if narrow else QHBoxLayout()
         self.heading = QLabel("NESTY   /   Практика")
         self.heading.setObjectName("heading")
-        self.heading.setWordWrap(narrow)
+        self.heading.setWordWrap(True)
         self.heading.setStyleSheet(f"font-size:{round(19*owner.factor)}px")
         self.heading.setTextFormat(Qt.TextFormat.PlainText)
         top.addWidget(self.heading)
         top.addStretch()
         self.points = QLabel()
-        self.points.setWordWrap(narrow)
+        self.points.setWordWrap(True)
         top.addWidget(self.points)
         layout.addLayout(top)
         self.bar = QProgressBar()
@@ -78,15 +79,30 @@ class Study(QDialog):
         self.bar.setTextVisible(False)
         self.bar.setFixedHeight(8)
         layout.addWidget(self.bar)
+        self.pages = QStackedWidget()
+        layout.addWidget(self.pages, 1)
+        self.lesson = QWidget()
+        self.pages.addWidget(self.lesson)
+        layout = QVBoxLayout(self.lesson)
+        layout.setContentsMargins(0, 5, 0, 0)
+        layout.setSpacing(7)
+        self.route = None
+        self.map_button = QPushButton("Карта   ·   Ctrl+T")
+        self.map_button.setAutoDefault(False)
+        self.map_button.clicked.connect(self.show_map)
+        if not self.custom:
+            top.insertWidget(1, self.map_button)
         self.units = QComboBox()
         self.units.addItems(list(dict.fromkeys(t.unit for t in COURSE)))
         self.tasks = QComboBox()
+        selectors = QHBoxLayout()
+        layout.addLayout(selectors)
         for box, name in [(self.units, "Раздел курса, Alt+1"), (self.tasks, "Задание, Alt+2")]:
             box.setAccessibleName(name)
             box.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
             box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             box.setMinimumContentsLength(8)
-            layout.addWidget(box)
+            selectors.addWidget(box)
         self.prompt = QPlainTextEdit()
         self.prompt.setAccessibleName("Объяснение и задание, Alt+3")
         self.prompt.setReadOnly(True)
@@ -104,7 +120,7 @@ class Study(QDialog):
                 field.setMaximumHeight(max(110, (area.height()-70)*2//3))
             layout.addWidget(field, stretch)
         self.grid = QGridLayout()
-        self.grid.setSpacing(4)
+        self.grid.setSpacing(7)
         layout.addLayout(self.grid)
         self.actions = []
         for label, key, fn in [
@@ -123,16 +139,17 @@ class Study(QDialog):
                 b.setObjectName("primary")
             b.clicked.connect(fn)
             if key != "Esc":
-                QShortcut(QKeySequence(key), self, activated=fn)
+                QShortcut(QKeySequence(key), self.lesson, activated=fn)
             self.actions.append(b)
         for i, widget in enumerate((self.units, self.tasks, self.prompt, self.entry, self.feedback), 1):
-            QShortcut(QKeySequence(f"Alt+{i}"), self, activated=widget.setFocus)
+            QShortcut(QKeySequence(f"Alt+{i}"), self.lesson, activated=widget.setFocus)
         for key, fn in [("Ctrl+Shift+S", owner.speech.stop), ("Ctrl+Shift+L", self.read_feedback),
                         ("Ctrl+L", self.read_answer), ("Ctrl+=", lambda: self.scale(1)),
                         ("Ctrl++", lambda: self.scale(1)), ("Ctrl+-", lambda: self.scale(-1)),
                         ("Ctrl+0", lambda: self.scale(0)), ("Ctrl+Shift+M", self.mute)]:
             QShortcut(QKeySequence(key), self, activated=fn)
-        QShortcut(QKeySequence("F6"), self, activated=self.theory)
+        QShortcut(QKeySequence("F6"), self.lesson, activated=self.theory)
+        QShortcut(QKeySequence("Ctrl+T"), self, activated=self.show_map)
         self.scale(None)
         self.units.activated.connect(self.section)
         self.tasks.activated.connect(self.select)
@@ -160,6 +177,38 @@ class Study(QDialog):
         if mode == "report":
             QTimer.singleShot(0, self.report)
 
+    def reject(self):
+        if self.route and self.lesson.isVisible() and not self.exam and not self.worker:
+            self.show_map()
+            return
+        super().reject()
+
+    def show_map(self):
+        if self.custom or self.exam or self.worker:
+            return
+        self.persist()
+        self.owner.speech.stop()
+        if self.route is None:
+            self.route = Route(self)
+            self.pages.addWidget(self.route)
+        self.heading.setText("Nesty Academy")
+        self.map_button.hide()
+        self.pages.setCurrentWidget(self.route)
+        self.setWindowTitle("Nesty Academy · Карта курса")
+        self.route.refresh()
+
+    def open_task(self, task):
+        self.owner.speech.stop()
+        self.pages.setCurrentWidget(self.lesson)
+        self.setWindowTitle("Nesty Academy · Задание")
+        self.map_button.show()
+        self.heading.setText(f"Задание {self.group.index(task)+1} из {len(self.group)}" if task in self.group else "Практика")
+        if task != self.task or self.passed:
+            self.jump(task)
+        else:
+            self.entry.setFocus()
+            self.announce()
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.rearrange()
@@ -181,7 +230,8 @@ class Study(QDialog):
         size = self.owner.text_size()
         for field in (self.prompt, self.feedback, self.entry):
             field.setMinimumHeight(max(44, int(size*1.5)+18))
-            field.setStyleSheet(f"font-size:{size}px; {self.owner.field_colors()} selection-background-color:#275ca1;")
+            font = "" if field is self.entry else 'font-family:"Segoe UI", "DejaVu Sans";'
+            field.setStyleSheet(f"{font} font-size:{size}px; padding:10px; {self.owner.field_colors()} selection-background-color:#275ca1;")
         for field in (self.units, self.tasks):
             field.setStyleSheet(f"font-size:{min(24, size)}px;")
 
@@ -234,6 +284,8 @@ class Study(QDialog):
         self.tasks.setCurrentIndex(self.group.index(task))
         self.tasks.blockSignals(False)
         self.update_stats()
+        if not self.custom and not self.exam and self.pages.currentWidget() == self.lesson:
+            self.heading.setText(f"Задание {self.group.index(task)+1} из {len(self.group)}")
         program = task.kind == "program"
         self.entry.single = not program
         self.entry.setReadOnly(False)
@@ -250,7 +302,7 @@ class Study(QDialog):
         self.prompt.setPlainText(text)
         self.entry.setAccessibleDescription(text)
         self.feedback.setAccessibleDescription("")
-        self.feedback.setPlainText("F1 повторить. F6 теория. Alt+3 к заданию, Alt+4 к ответу. Ctrl+Enter проверить. Ctrl+Shift+S тишина.")
+        self.feedback.setPlainText("Введите ответ и нажмите Ctrl+Enter. Для подсказки нажмите F3." if not self.exam else "Ctrl+Enter – отправить ответ.")
         self.actions[0].setText("Проверить · Ctrl+Enter")
         self.actions[0].setAccessibleName(self.actions[0].text())
         self.actions[3].setEnabled(task.kind in ("short", "predict"))
@@ -265,7 +317,7 @@ class Study(QDialog):
         self.points.setText(f"{done} / {len(COURSE)}   ·   {done * 10} очков")
 
     def announce(self):
-        if self.isVisible() and self.owner.narrate.isChecked():
+        if self.lesson.isVisible() and self.owner.narrate.isChecked():
             self.repeat()
 
     def repeat(self):
@@ -323,7 +375,7 @@ class Study(QDialog):
                 self.jump(self.exam[len(self.answers)])
             return
         if self.custom:
-            from courses import note
+            from nesty.academy.courses import note
             note(self.owner.preferences, self.task, correct, why)
             self.notify(("Верно! " if correct else "") + why + " Alt+4 – к решению.")
             return
@@ -414,6 +466,7 @@ class Study(QDialog):
             w.setEnabled(not self.exam)
         self.actions[8].setText("К курсу · Ctrl+K" if self.exam else "Экзамен · Ctrl+K")
         self.actions[8].setAccessibleName(self.actions[8].text())
+        self.map_button.setEnabled(not self.exam)
         self.heading.setText("Самопроверка" if self.exam else "NESTY   /   Практика")
 
     def finish_exam(self):

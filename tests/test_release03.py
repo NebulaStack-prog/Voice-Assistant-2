@@ -7,10 +7,10 @@ from PySide6.QtCore import Qt, QSettings
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from PySide6.QtGui import QAccessible
-from curriculum import CATALOG, Progress
-from main import Window
-from study import Study
-from voice import Listener
+from nesty.academy.curriculum import CATALOG, Progress
+from nesty.window import Window
+from nesty.academy.study import Study
+from nesty.audio.voice import Listener
 
 
 class OfflineCourse(unittest.TestCase):
@@ -71,7 +71,7 @@ class OfflineCourse(unittest.TestCase):
         self.w.preferences.setValue("answers/io-0", "Первый ответ")
         self.w.add_page()
         self.w.load_program(None, "print 42")
-        with patch("profiles.QInputDialog.getItem", return_value=("Второй", True)), patch.object(self.w, "welcome"):
+        with patch("nesty.core.profiles.QInputDialog.getItem", return_value=("Второй", True)), patch.object(self.w, "welcome"):
             self.w.preferences.choose(self.w)
         self.assertEqual(self.w.speech.last, "")
         self.assertFalse(self.w.teacher.isChecked())

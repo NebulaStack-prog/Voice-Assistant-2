@@ -10,8 +10,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
-from main import Window
-from voice import COMMANDS, Listener, command, model_path
+from nesty.window import Window
+from nesty.audio.voice import COMMANDS, Listener, command, model_path
 
 
 class VoiceTests(unittest.TestCase):
@@ -46,7 +46,7 @@ class VoiceTests(unittest.TestCase):
 
     def test_missing_model(self):
         worker = Listener()
-        with patch("voice.model", side_effect=OSError):
+        with patch("nesty.audio.voice.model", side_effect=OSError):
             worker.run()
         self.assertIsNone(worker.action)
         self.assertIn("Модель", worker.message)

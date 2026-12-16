@@ -2,7 +2,7 @@ import re
 import random
 import json
 import operator
-from classroom import python_nodes
+from nesty.editor.classroom import python_nodes
 
 NAME = r'[a-zA-Z_]\w*'
 VALUE = rf'(?:-?[0-9]{{1,9}}|{NAME})'

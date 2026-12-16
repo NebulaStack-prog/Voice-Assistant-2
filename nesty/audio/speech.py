@@ -46,7 +46,7 @@ TERMS = dict(zip("python nlang print if else while repeat end for in range retur
 
 def pronounce(text, literal=False):
     if literal:
-        from engine import SPOKEN
+        from nesty.editor.engine import SPOKEN
         for sign, spoken in sorted(SPOKEN.items(), key=lambda pair: -len(pair[1])):
             names = {"+": "плюс", "-": "минус", "*": "звёздочка", "/": "слеш", "=": "равно",
                      "<": "меньше", ">": "больше", "!": "восклицательный знак", "%": "процент"}

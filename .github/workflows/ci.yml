@@ -1,6 +1,7 @@
-name: Nesty 0.3 - accessible Windows x64
+name: Nesty 0.4 - accessible Windows x64
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -17,7 +18,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python -m pip install -r requirements.txt
-      - run: python -m compileall -q main.py engine.py
+      - run: python -m compileall -q main.py nesty
       - run: python -m unittest discover -s tests -v
   build:
     needs: test
@@ -34,9 +35,9 @@ jobs:
         run: |
           $project = "test-profile/я/Voice-Assistant-2"
           New-Item -ItemType Directory -Force -Path $project | Out-Null
-          Copy-Item voice.py,diagnostics.py,dictation.py,intents.py,vosk-model-small-ru-0.22 -Destination $project -Recurse
+          Copy-Item nesty,vosk-model-small-ru-0.22 -Destination $project -Recurse
           Push-Location $project
-          python -c "from voice import model; model(); print('Model OK')"
+          python -c "from nesty.audio.voice import model; model(); print('Model OK')"
           Pop-Location
       - run: python -m PyInstaller --noconfirm --clean --onedir --windowed --name NESTY --icon VA2.ico --add-data "VA2.jpg:." --collect-submodules PySide6.QtTextToSpeech --collect-all vosk --collect-all _sounddevice_data --hidden-import _cffi_backend --add-data "vosk-model-small-ru-0.22:vosk-model-small-ru-0.22" --add-data "VOSK-LICENSE.txt:." main.py
       - name: Check packaged audio libraries and Russian model
@@ -56,7 +57,7 @@ jobs:
         run: |
           Copy-Item ../vosk-model-small-ru-0.22 -Destination . -Recurse
           python -m PyInstaller --noconfirm --clean --onedir --windowed --name NESTY --collect-submodules PySide6.QtTextToSpeech --collect-all vosk --collect-all _sounddevice_data --hidden-import _cffi_backend --add-data "vosk-model-small-ru-0.22:vosk-model-small-ru-0.22" --add-data "VOSK-LICENSE.txt:." main.py
-      - name: Check 0.2 to 0.3 upgrade and repeat installation in a Cyrillic directory
+      - name: Check 0.2 to 0.4 upgrade and repeat installation in a Cyrillic directory
         timeout-minutes: 12
         shell: pwsh
         run: |
@@ -99,6 +100,6 @@ jobs:
           Write-Output "Installer SHA256 $((Get-FileHash $setup -Algorithm SHA256).Hash)"
       - uses: actions/upload-artifact@v4
         with:
-          name: Nesty-0.3-Windows-x64
+          name: Nesty-0.4-Windows-x64
           path: dist/Nesty-Setup.exe
           if-no-files-found: error

@@ -4,8 +4,8 @@ from pathlib import Path
 from PySide6.QtCore import QIODevice, QSaveFile
 from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 
-from curriculum import Progress, Task
-from engine import run
+from nesty.academy.curriculum import Progress, Task
+from nesty.editor.engine import run
 
 
 def parse_assignment(data):
@@ -88,5 +88,5 @@ def create(owner):
 
 
 def load(owner):
-    from courses import open_course
+    from nesty.academy.courses import open_course
     open_course(owner)

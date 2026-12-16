@@ -6,10 +6,10 @@ from PySide6.QtWidgets import QApplication
 from PySide6.QtGui import QAccessible
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtTest import QTest
-from main import Window
-from study import Study
-from voices_ui import VoiceSettings
-from access import reflow
+from nesty.window import Window
+from nesty.academy.study import Study
+from nesty.audio.voices_ui import VoiceSettings
+from nesty.ui.access import reflow
 
 
 class AccessTests(unittest.TestCase):
@@ -54,7 +54,7 @@ class AccessTests(unittest.TestCase):
 
     def test_scroll_reveals_entire_field(self):
         from PySide6.QtWidgets import QPlainTextEdit, QScrollArea, QWidget
-        from access import reveal_control
+        from nesty.ui.access import reveal_control
         app = QApplication.instance() or QApplication([])
         area = QScrollArea()
         area.resize(310, 210)

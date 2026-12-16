@@ -2,7 +2,7 @@
 import re
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox, QInputDialog
-from voice import Listener
+from nesty.audio.voice import Listener
 
 
 class Commands:
@@ -67,10 +67,17 @@ class Commands:
         self.toggle_voice("context", dialog)
 
     def in_dialog(self, target, action):
-        from study import Study
-        from reading import Panel
+        from nesty.academy.study import Study
+        from nesty.ui.reading import Panel
         if action in ("where", "map"):
             self.where(target)
+        elif isinstance(target, Study) and target.route and target.route.isVisible():
+            if action in ("again", "code"):
+                target.route.repeat()
+                return
+            target.open_task(target.route.selection)
+            if action != "study":
+                self.in_dialog(target, action)
         elif isinstance(target, Study):
             methods = {"next": target.advance, "result": target.read_feedback, "theory": target.theory,
                        "progress": target.report, "hint": target.hint, "code": target.repeat,

@@ -3,8 +3,7 @@ import re
 from difflib import SequenceMatcher
 from dataclasses import dataclass
 
-import dictation
-
+from nesty.audio import dictation
 
 @dataclass(frozen=True)
 class Verdict:
@@ -114,6 +113,16 @@ def judge(text, solution, tip="", task_key=""):
         return UNCLEAR
     target = words(choices[0])
     mismatch = Verdict(False, "Ответ не соответствует условию. " + tip)
+    if task_key == "io-2" and not any(w.startswith("брайл") for w in tokens):
+        return Verdict(False, "Уточните тип дисплея. " + tip, True)
+    if task_key == "io-0" and any(w.startswith(("клавиатур", "мыш", "наушник", "монитор")) for w in tokens):
+        return Verdict(False, "Вопрос о микрофоне. Для чего нужен именно он?", True)
+    if task_key == "binary-2":
+        digits = {"один": "1", "единица": "1", "ноль": "0", "нуль": "0"}
+        code = "".join(digits.get(w, w) for w in tokens if w not in FILL)
+        if not re.fullmatch("[01]{3}", code):
+            return Verdict(False, "Нужны ровно три двоичные цифры без единиц измерения.", True)
+        return Verdict(True) if code == choices[0] else mismatch
     if target in (["да"], ["нет"]):
         simple = [w for w in tokens if w not in FILL]
         # Interpret negation only in known yes/no contexts. Reject mixed polarity.

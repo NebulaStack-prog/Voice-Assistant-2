@@ -1,6 +1,6 @@
 """Optional local loopback check. Requires the Russian Vosk model and Piper Irina."""
-from speech import Narrator, available, pronounce
-from voice import command, decoder
+from nesty.audio.speech import Narrator, available, pronounce
+from nesty.audio.voice import command, decoder
 
 COMMANDS = {
     "Открой редактор": "editor",

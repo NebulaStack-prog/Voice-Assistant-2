@@ -7,9 +7,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
-from engine import run, spoken_code
-from main import Window
-from voice import command
+from nesty.editor.engine import run, spoken_code
+from nesty.window import Window
+from nesty.audio.voice import command
 
 
 def heard(text, mode="command"):

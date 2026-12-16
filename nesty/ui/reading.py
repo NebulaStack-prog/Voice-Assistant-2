@@ -6,8 +6,8 @@ from PySide6.QtGui import QShortcut, QKeySequence
 from PySide6.QtWidgets import (QApplication, QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
                                QPlainTextEdit, QFileDialog, QMessageBox)
 
-from voice import Listener
-from documents import Navigation, docx_lines, markdown_tables
+from nesty.audio.voice import Listener
+from nesty.core.documents import Navigation, docx_lines, markdown_tables
 
 
 def read_document(path, ocr=None):

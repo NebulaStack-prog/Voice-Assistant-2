@@ -3,7 +3,7 @@ import json
 import keyword
 import re
 from collections import deque
-from engine import parse_program, spoken_code, trace
+from nesty.editor.engine import parse_program, spoken_code, trace
 
 
 class Replay:

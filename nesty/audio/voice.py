@@ -8,12 +8,12 @@ from queue import Empty, Full, Queue
 from time import monotonic
 from threading import Lock
 
-from dictation import LINES, VALUES, dictation_examples, parse_line, tokens
-from diagnostics import event
-from intents import clean, CODE_EXAMPLES, code_intent, intent, voice_examples
+from nesty.audio.dictation import LINES, VALUES, dictation_examples, parse_line, tokens
+from nesty.core.diagnostics import event
+from nesty.audio.intents import clean, CODE_EXAMPLES, code_intent, intent, voice_examples
 from PySide6.QtCore import QThread, Signal
 
-MODEL_DIR = Path(__file__).resolve().parent / "vosk-model-small-ru-0.22"
+MODEL_DIR = Path(__file__).resolve().parents[2] / "vosk-model-small-ru-0.22"
 COMMANDS = {
     "открой курс": "study",
     "тренажёр печати": "practice",

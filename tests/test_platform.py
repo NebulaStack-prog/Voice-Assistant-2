@@ -8,13 +8,13 @@ from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
 from PySide6.QtTest import QTest
 
-from curriculum import COURSE, BY_KEY, Progress
-from engine import run
-from main import Window
-from speech import speak_input
-from studio import describe, translate, Replay, python_phrase
-from study import Study
-from voice import Listener
+from nesty.academy.curriculum import COURSE, BY_KEY, Progress
+from nesty.editor.engine import run
+from nesty.window import Window
+from nesty.audio.speech import speak_input
+from nesty.editor.studio import describe, translate, Replay, python_phrase
+from nesty.academy.study import Study
+from nesty.audio.voice import Listener
 
 
 class MaterialTests(unittest.TestCase):
@@ -228,7 +228,7 @@ class PlatformTests(unittest.TestCase):
         self.assertFalse(self.store.contains("draft/source"))
 
     def test_classroom(self):
-        from assignments import make_assignment, parse_assignment
+        from nesty.academy.assignments import make_assignment, parse_assignment
         data = make_assignment("x *= 3\nprint x", False, "Утройте x", ["0", "1", "5"])
         task = parse_assignment(data)
         d = self.dialog(task)
@@ -243,7 +243,7 @@ class PlatformTests(unittest.TestCase):
 
     def test_classroom_files(self):
         from pathlib import Path
-        from assignments import parse_assignment
+        from nesty.academy.assignments import parse_assignment
         for path in (Path(__file__).resolve().parents[1] / "lessons").glob("*.json"):
             self.assertGreaterEqual(len(parse_assignment(path.read_bytes()).cases), 2)
         for data in [b"{}", b"[", b" " * 16001, b'{"language":"Python","question":"q","cases":[[0,1],[0,2]]}']:
@@ -269,19 +269,19 @@ class PlatformTests(unittest.TestCase):
         QTest.keyClick(self.w.editor, Qt.Key.Key_F7, Qt.KeyboardModifier.AltModifier)
         self.assertIn("было 6, стало 8", self.w.output.toPlainText())
         path = self.store.fileName()+".py"
-        with patch("main.QFileDialog.getSaveFileName", return_value=(path, "")):
+        with patch("nesty.window.QFileDialog.getSaveFileName", return_value=(path, "")):
             QTest.keyClick(self.w.editor, Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier)
         with open(path, encoding="utf-8") as file:
             self.assertEqual(run(file.read(), True), "8")
 
     def test_code_narration(self):
-        from studio import narrate_source
+        from nesty.editor.studio import narrate_source
         message = narrate_source("if x != 3:\n    x -= 1\nprint(x)")
         for word in ("двоеточие", "Отступ 4", "Без отступа", "не равно", "уменьшить"):
             self.assertIn(word, message)
 
     def test_course_from_first_run(self):
-        from academy import Academy
+        from nesty.academy.academy import Academy
         first = Academy(self.w)
         self.addCleanup(first.reject)
         first.show()

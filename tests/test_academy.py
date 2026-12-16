@@ -8,9 +8,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QSettings, QTimer, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
-from academy import Academy
-from main import Window
-from voice import Listener
+from nesty.academy.academy import Academy
+from nesty.window import Window
+from nesty.audio.voice import Listener
 
 
 class AcademyTests(unittest.TestCase):

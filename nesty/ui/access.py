@@ -142,7 +142,7 @@ class Access:
         return True
 
     def help_from(self, window):
-        from reading import Panel
+        from nesty.ui.reading import Panel
         if getattr(window, "help_mode", False):
             window.text.setFocus()
             return
@@ -154,7 +154,7 @@ class Access:
         dialog.deleteLater()
 
     def where(self, window):
-        from studio import describe
+        from nesty.editor.studio import describe
         focus = QApplication.focusWidget()
         label = focus.accessibleName() if focus else ""
         if window is self and self.panel.isVisible():
@@ -167,7 +167,9 @@ class Access:
             text = "Главная. " + label + ". Ctrl+T – курс, Ctrl+E – редактор."
         else:
             text = window.windowTitle() + ". " + label
-            if hasattr(window, "task") and hasattr(window.task, "unit"):
+            if getattr(window, "route", None) and window.route.isVisible():
+                text += ". Карта. " + window.route.title.text()
+            elif hasattr(window, "task") and hasattr(window.task, "unit"):
                 text += ". " + window.task.unit + ". " + window.task.topic
             if hasattr(window, "text") and isinstance(window.text, QPlainTextEdit):
                 text += ". Абзац " + str(window.text.textCursor().blockNumber()+1)

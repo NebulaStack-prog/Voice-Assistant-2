@@ -1,8 +1,8 @@
 import unittest
 from tempfile import TemporaryDirectory
 from PySide6.QtCore import QSettings
-from curriculum import CATALOG, COURSE, Progress
-from profiles import Profiles
+from nesty.academy.curriculum import CATALOG, COURSE, Progress
+from nesty.core.profiles import Profiles
 
 
 class Course03(unittest.TestCase):

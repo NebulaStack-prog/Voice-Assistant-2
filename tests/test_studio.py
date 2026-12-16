@@ -10,10 +10,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QSettings, QTimer, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
-from engine import run, trace
-from main import Window
-from reading import Panel, read_document
-from dictation import LINES
+from nesty.editor.engine import run, trace
+from nesty.window import Window
+from nesty.ui.reading import Panel, read_document
+from nesty.audio.dictation import LINES
 
 
 class StudioTests(unittest.TestCase):
@@ -112,7 +112,7 @@ class StudioTests(unittest.TestCase):
         panel.receive("проба связи", True)
         self.assertEqual(panel.partial.text(), "")
         path = self.root / "captions.txt"
-        with patch("reading.QFileDialog.getSaveFileName", return_value=(str(path), "")):
+        with patch("nesty.ui.reading.QFileDialog.getSaveFileName", return_value=(str(path), "")):
             panel.save()
         self.assertEqual(path.read_text(encoding="utf-8"), "проба связи")
         panel.reject()

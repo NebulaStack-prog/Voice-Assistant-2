@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import patch
-from engine import run, Bandit
+from nesty.editor.engine import run, Bandit
 
 class EngineTests(unittest.TestCase):
     def test_sum(self):
@@ -26,7 +26,7 @@ class BanditTests(unittest.TestCase):
     def test_exploitation(self):
         b = Bandit()
         b.update(2, 1)
-        with patch("engine.random.random", return_value=0.9):
+        with patch("nesty.editor.engine.random.random", return_value=0.9):
             self.assertEqual(b.choose(), 2)
 
 class LanguageUpdateTests(unittest.TestCase):

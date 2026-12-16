@@ -5,9 +5,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication, QMessageBox
 from PySide6.QtCore import QSettings
 from unittest.mock import patch
-from main import Window
-from studio import Replay, translate
-from engine import run
+from nesty.window import Window
+from nesty.editor.studio import Replay, translate
+from nesty.editor.engine import run
 
 
 class Work(unittest.TestCase):
@@ -53,7 +53,7 @@ class Work(unittest.TestCase):
             w.new_file()
             w.editor.insertPlainText("x=3")
             w.editor.insertPlainText("\nprint x")
-            with patch("workspace.QInputDialog.getItem", side_effect=lambda *a: (a[3][1], True)):
+            with patch("nesty.editor.workspace.QInputDialog.getItem", side_effect=lambda *a: (a[3][1], True)):
                 w.edit_history()
             self.assertEqual(len(w.pages), 2)
             self.assertEqual(w.editor.toPlainText(), "x=3")

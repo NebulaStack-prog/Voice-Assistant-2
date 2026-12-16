@@ -2,7 +2,7 @@
 [Setup]
 AppId=NESTIMS.Nesty
 AppName=Nesty
-AppVersion=0.3.0
+AppVersion=0.4.0
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 SetupIconFile=VA2.ico
@@ -26,7 +26,7 @@ Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 Source: "dist\NESTY\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion; Excludes: "_internal\vosk-model-small-ru-0.22\*"
 Source: "dist\NESTY\_internal\vosk-model-small-ru-0.22\*"; DestDir: "{app}\_internal\vosk-model-small-ru-0.22"; Flags: recursesubdirs ignoreversion; Tasks: microphone
 Source: "install_voice.cmd"; DestDir: "{app}"; Flags: ignoreversion
-Source: "README.md"; DestDir: "{app}"; DestName: "Nesty.txt"; Flags: ignoreversion
+Source: "docs\guide.md"; DestDir: "{app}"; DestName: "Nesty.txt"; Flags: ignoreversion
 
 Source: "lessons\*.json"; DestDir: "{app}\lessons"; Flags: ignoreversion
 

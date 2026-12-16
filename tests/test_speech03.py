@@ -1,5 +1,5 @@
 import unittest
-from speech import pronounce, model_config
+from nesty.audio.speech import pronounce, model_config
 
 
 class SpeechTests(unittest.TestCase):
