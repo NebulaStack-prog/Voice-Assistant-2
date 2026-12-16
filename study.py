@@ -61,6 +61,7 @@ class Study(QDialog):
         top = QHBoxLayout()
         self.heading = QLabel("NESTY   /   Практика")
         self.heading.setObjectName("heading")
+        self.heading.setTextFormat(Qt.TextFormat.PlainText)
         top.addWidget(self.heading)
         top.addStretch()
         self.points = QLabel()
@@ -132,7 +133,7 @@ class Study(QDialog):
         if last and not self.progress.state(last)[4]:
             task = last
         if mode == "type":
-            task = next((t for t in COURSE if t.kind == "type" and not self.progress.state(t)[4]), COURSE[-9])
+            task = next((t for t in COURSE if t.kind == "type" and not self.progress.state(t)[4]), next(t for t in COURSE if t.kind == "type"))
         if self.custom:
             task = mode
             self.units.addItem(task.unit)
@@ -300,7 +301,7 @@ class Study(QDialog):
         if self.task.kind in ("program", "type"):
             correct, why = self.task.assess(text)
         else:
-            verdict = judge(text, self.task.solution, self.task.hint)
+            verdict = judge(text, self.task.solution, self.task.hint, self.task.key)
             if verdict.clarify:
                 self.notify(verdict.message + " Alt+4 – к ответу.")
                 return
@@ -329,6 +330,7 @@ class Study(QDialog):
             self.owner.preferences.remove("assisted/"+self.task.key)
             self.assisted.discard(self.task.key)
             self.tasks.setItemText(self.tasks.currentIndex(), f"{self.tasks.currentIndex()+1}. {self.task.topic} · выполнено")
+            self.owner.preferences.sync()
             self.actions[0].setText("Далее · Ctrl+Enter")
             self.actions[0].setAccessibleName(self.actions[0].text())
             self.notify("Верно! " + ("Получено 10 очков. " if first else "Повторение пройдено. ") +
@@ -428,6 +430,9 @@ class Study(QDialog):
             self.owner.editor.document().setModified(True)
 
     def listen(self):
+        if self.owner.listener:
+            self.owner.cancel_voice()
+            return
         if self.worker:
             self.cancel()
             return
@@ -480,7 +485,7 @@ class Study(QDialog):
         self.persist()
         self.cancel()
         if self.worker:
-            self.worker.wait()
+            self.owner.cancel_background(self.worker)
         self.save_timer.stop()
         self.owner.speech.stop()
         super().done(result)

@@ -76,9 +76,10 @@ class Narrator(QThread):
 
     def stop(self):
         self.requestInterruption()
-        if self.process is not None and self.process.poll() is None:
+        process = self.process
+        if process is not None and process.poll() is None:
             try:
-                self.process.kill()
+                process.kill()
             except OSError:
                 pass
 
@@ -141,6 +142,7 @@ class Speech(QTextToSpeech):
         self.last = ""
         self.default_voice = None
         self.retried = False
+        self.generation = 0
 
     def mark_state(self, *args):
         self.stopped_at = monotonic()
@@ -209,6 +211,7 @@ class Speech(QTextToSpeech):
 
     def say(self, text, retry=False):
         self.stop()
+        self.generation += 1
         self.starting.emit()
         self.last = text
         self.retried = retry

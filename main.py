@@ -422,6 +422,7 @@ class Window(Workspace, Commands, Access, QWidget):
         classroom = self.preferences_menu.addMenu("Класс")
         classroom.addAction("Открыть задание · Ctrl+Alt+O", lambda: assignments.load(self))
         teacher = classroom.addAction("Режим преподавателя")
+        self.teacher = teacher
         teacher.setCheckable(True)
         teacher.setChecked(self.preferences.value("teacher", False, type=bool))
         construct = classroom.addAction("Конструктор курса", lambda: courses.build(self))
@@ -501,6 +502,8 @@ class Window(Workspace, Commands, Access, QWidget):
             self.listener.wait()
         if self.confirm_all():
             self.clear_draft()
+            for worker in list(self.background_workers):
+                worker.wait()
             self.speech.shutdown()
             self.tone.wait()
             event.accept()
@@ -512,6 +515,7 @@ class Window(Workspace, Commands, Access, QWidget):
         self.speech.stop()
         self.path = path
         self.editor.setPlainText(source)
+        self.pages[self.page].edits.clear()
         self.save_draft()
         self.output.clear()
         self.update_title()
@@ -660,8 +664,6 @@ class Window(Workspace, Commands, Access, QWidget):
 
     def study(self, mode="continue"):
         self.cancel_voice()
-        if self.listener:
-            self.listener.wait()
         self.speech.stop()
         self.greeting.stop()
         self.robot.animate(False)
@@ -679,8 +681,6 @@ class Window(Workspace, Commands, Access, QWidget):
 
     def academy(self):
         self.cancel_voice()
-        if self.listener:
-            self.listener.wait()
         self.speech.stop()
         self.greeting.stop()
         self.idle.stop()
@@ -768,8 +768,11 @@ class Window(Workspace, Commands, Access, QWidget):
             self.say("Привет! Я Ирина. Давайте учиться вместе.")
 
     def fallback(self):
+        from diagnostics import event
+        event("voice-output")
+        self.preferences.setValue("irina", False)
         self.irina.setChecked(False)
-        self.pose("error", "Ирина недоступна. Системный голос")
+        self.pose("error", "Piper недоступен. Системный голос")
 
     def draft_option(self, enabled):
         if enabled:
@@ -978,6 +981,7 @@ class Window(Workspace, Commands, Access, QWidget):
             return
         self.speech.stop()
         self.voice_cancelled = False
+        self.voice_generation = self.speech.generation
         self.listener = Listener(self)
         self.target_window = target
         self.listener.mode = mode if mode in ("dictate", "wake", "context") else "command"
@@ -1013,7 +1017,8 @@ class Window(Workspace, Commands, Access, QWidget):
         target, self.target_window = self.target_window, None
         if worker.mode != "wake":
             QApplication.beep()
-        if not self.voice_cancelled and (target or self).isActiveWindow():
+        if (not self.voice_cancelled and self.voice_generation == self.speech.generation
+                and (target is None or QApplication.activeWindow() is target) and (target or self).isActiveWindow()):
             self.pose("ready", "Готово")
             self.dispatch(worker, target)
 
@@ -1095,6 +1100,8 @@ class Window(Workspace, Commands, Access, QWidget):
         self.status.setText(text or MOODS[state])
 
     def edited(self):
+        if self.editor.document().isModified():
+            self.record_edit()
         if self.recovery.isChecked():
             self.backup.start()
         self.debugger = None
@@ -1118,7 +1125,6 @@ class Window(Workspace, Commands, Access, QWidget):
             self.speech.retried = False
             self.voice_error()
             return
-        self.speech.stop()
         self.speech.say(text)
 
     def read_code(self):
@@ -1219,7 +1225,7 @@ if __name__ == "__main__":
         from voice import decoder
         import pypdf
         import defusedxml.ElementTree
-        for mode in ("command", "dictate", "captions"):
+        for mode in ("command", "dictate", "captions", "wake", "context"):
             decoder(16000, mode)
         from curriculum import CATALOG as COURSE
         if not all(t.assess(t.solution.split("|")[0])[0] for t in COURSE):
@@ -1235,17 +1241,27 @@ if __name__ == "__main__":
     if "--check-ui" in sys.argv:
         from curriculum import Progress
         prefs = QSettings("NESTIMS", "Nesty")
-        instance = Window(prefs)
-        instance.show()
-        instance.silent.setChecked(True)
-        course = Study(instance)
-        course.show()
-        app.processEvents()
-        ok = (not instance.windowIcon().isNull() and
-              Progress(prefs).state(course.group[0])[4] == 735000 and
-              prefs.value("answers/io-1") == "черновик")
-        course.reject()
-        instance.close()
+        # Exercise the installed UI on an isolated copy. Running this diagnostic
+        # on a real account must never change its preferences or erase drafts.
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as test_dir:
+            snapshot = QSettings(test_dir + "/test.ini", QSettings.Format.IniFormat)
+            for key in ("study/io-0", "answers/io-1", "draft/source"):
+                if prefs.contains(key):
+                    snapshot.setValue(key, prefs.value(key))
+            snapshot.setValue("silent", True)
+            snapshot.setValue("course/last", "io-1")
+            instance = Window(snapshot)
+            instance.show()
+            course = Study(instance)
+            course.show()
+            app.processEvents()
+            ok = (not instance.windowIcon().isNull() and
+                  Progress(snapshot).state(course.group[0])[4] == 735000 and
+                  course.entry.toPlainText() == "черновик" and
+                  snapshot.value("draft/source") == "print 42")
+            course.reject()
+            instance.close()
         sys.exit(0 if ok else 1)
     window = Window()
     window.show()

@@ -153,6 +153,8 @@ class Panel(Navigation, QDialog):
         self.worker.start()
 
     def loaded(self, text):
+        if self.worker and self.worker.isInterruptionRequested():
+            return
         self.status.setText("Выделите фрагмент или нажмите Ctrl+L для чтения текста")
         self.text.setPlainText(text)
         self.resume()
@@ -207,5 +209,5 @@ class Panel(Navigation, QDialog):
         self.owner.speech.stop()
         if self.worker:
             self.worker.requestInterruption()
-            self.worker.wait()
+            self.owner.cancel_background(self.worker)
         super().done(result)

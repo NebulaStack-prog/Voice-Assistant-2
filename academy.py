@@ -439,7 +439,7 @@ class Academy(QDialog):
     def done(self, result):
         self.cancel_mic()
         if self.worker:
-            self.worker.wait()
+            self.owner.cancel_background(self.worker)
         self.owner.speech.stop()
         self.prefs.setValue("academy/seen", True)
         self.prefs.sync()

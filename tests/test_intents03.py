@@ -19,3 +19,6 @@ class NaturalCommands(unittest.TestCase):
         self.assertIsNone(heard("не открывай редактор"))
         self.assertIsNone(heard("запусти программу", "wake"))
         self.assertEqual(heard("нести", "wake"), "awake")
+
+    def test_create(self):
+        self.assertEqual(heard("создай переменную икс со значением пять"), "create:set x to 5")

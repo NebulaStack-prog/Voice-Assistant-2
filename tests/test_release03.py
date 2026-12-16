@@ -64,3 +64,31 @@ class OfflineCourse(unittest.TestCase):
         self.assertEqual(len(Progress(self.prefs).records), len(CATALOG))
         network.assert_not_called()
         mic.assert_not_called()
+
+    def test_switch_student_clears_previous_workspace(self):
+        self.w.speech.last = "Текст предыдущего ученика"
+        self.w.teacher.setChecked(True)
+        self.w.preferences.setValue("answers/io-0", "Первый ответ")
+        self.w.add_page()
+        self.w.load_program(None, "print 42")
+        with patch("profiles.QInputDialog.getItem", return_value=("Второй", True)), patch.object(self.w, "welcome"):
+            self.w.preferences.choose(self.w)
+        self.assertEqual(self.w.speech.last, "")
+        self.assertFalse(self.w.teacher.isChecked())
+        self.assertFalse(self.w.preferences.contains("answers/io-0"))
+        self.assertEqual(len(self.w.pages), 1)
+        self.assertEqual(self.w.editor.toPlainText(), "")
+        self.w.preferences.select("Основной")
+        self.assertEqual(self.w.preferences.value("answers/io-0"), "Первый ответ")
+
+    def test_late_command_after_narration_is_ignored(self):
+        self.w.activateWindow()
+        self.app.processEvents()
+        with patch.object(Listener, "start"):
+            self.w.toggle_voice()
+            worker = self.w.listener
+            self.w.speech.starting.emit()
+            worker.action = "run"
+            worker.finished.emit()
+            self.assertIsNone(self.w.listener)
+            self.assertEqual(self.w.output.toPlainText(), "")

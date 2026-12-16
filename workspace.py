@@ -1,5 +1,6 @@
 """Document switching, editor shortcuts and crash recovery for the Qt workspace."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from collections import deque
 import json
 import re
 from PySide6.QtCore import Qt
@@ -13,6 +14,7 @@ class Buffer:
     path: object = None
     python: bool = False
     position: int = 0
+    edits: deque = field(default_factory=lambda: deque(maxlen=50))
 
 
 class CodeField(QPlainTextEdit):
@@ -51,6 +53,7 @@ class Workspace:
             ("Предыдущий блок", "Alt+Left", lambda: self.block_jump(-1)),
             ("Найти переменную", "Ctrl+F", self.find_name),
             ("История переменной", "Ctrl+Alt+H", self.variable_history),
+            ("История правок", "Ctrl+Alt+Z", self.edit_history),
             ("Вернуть изменение", "Ctrl+Shift+Z", self.editor.redo),
         ]:
             menu.addAction(label + "\t" + key, lambda checked=False, func=fn: func())
@@ -58,7 +61,29 @@ class Workspace:
 
     def capture(self):
         self.pages[self.page] = Buffer(self.editor.document(), self.path, self.python_mode,
-                                       self.editor.textCursor().position())
+                                       self.editor.textCursor().position(), self.pages[self.page].edits)
+
+    def record_edit(self):
+        page = self.pages[self.page]
+        count = self.editor.document().characterCount()
+        if page.document is self.editor.document() and count <= 50001:
+            source = self.editor.toPlainText()
+            if not page.edits or page.edits[-1] != source:
+                page.edits.append(source)
+
+    def edit_history(self):
+        revisions = list(reversed(self.pages[self.page].edits))
+        if not revisions:
+            self.show_info("В этой вкладке нет сохранённых правок.")
+            return
+        names = [f"{i+1}. {len(source)} символов. {source[-65:]}" for i, source in enumerate(revisions)]
+        name, ok = QInputDialog.getItem(self, "История правок", "Восстановить версию в новой вкладке", names, 0, False)
+        if ok:
+            python = self.python_mode
+            self.add_page()
+            self.load_program(None, revisions[names.index(name)], python)
+            self.editor.document().setModified(True)
+            self.save_draft()
 
     def activate_page(self, index):
         self.capture()

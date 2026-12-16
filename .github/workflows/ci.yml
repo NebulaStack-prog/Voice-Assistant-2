@@ -60,7 +60,7 @@ jobs:
           $installed = "$env:LOCALAPPDATA/Programs/Nesty/NESTY.exe"
           $check = Start-Process $installed -ArgumentList '--check-voice' -Wait -PassThru
           if ($check.ExitCode) { throw "Installed app failed smoke test" }
-          python -c "from PySide6.QtCore import QSettings; s=QSettings('NESTIMS','Nesty'); s.setValue('study/io-0','[1,1,1,735001,735000]'); s.setValue('answers/io-1','черновик'); s.sync()"
+          python -c "from PySide6.QtCore import QSettings; s=QSettings('NESTIMS','Nesty'); s.setValue('study/io-0','[1,1,1,735001,735000]'); s.setValue('answers/io-1','черновик'); s.setValue('draft/source','print 42'); s.sync()"
           $again = Start-Process ./dist/Nesty-Setup.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
           if ($again.ExitCode) { throw "Reinstall failed" }
           $env:QT_QPA_PLATFORM = 'offscreen'

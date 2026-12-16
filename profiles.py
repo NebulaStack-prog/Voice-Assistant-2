@@ -47,7 +47,13 @@ class Profiles:
         if ok and name.strip() and name.strip() != self.names[self.index]:
             if not window.confirm_all():
                 return
+            window.wake.setChecked(False)
+            window.cancel_voice()
+            window.teacher.setChecked(False)
+            window.speech.stop()
+            window.speech.last = ""
             window.forget_pages()
             self.select(name.strip()[:48])
+            window.switch(False)
             window.pose("ready", "Профиль выбран")
             window.welcome()

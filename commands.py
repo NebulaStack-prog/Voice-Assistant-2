@@ -14,6 +14,27 @@ class Commands:
         self.wake_timer = QTimer(self, interval=800)
         self.wake_timer.timeout.connect(self.check_wake)
         self.speech.starting.connect(self.interrupt_commands)
+        self.voice_generation = 0
+        self.background_workers = set()
+
+    def cancel_background(self, worker):
+        # A dialog can disappear while a native model or document is still loading.
+        # Let the worker finish under the main window, without blocking the dialog.
+        if not worker or not worker.isRunning():
+            return
+        worker.requestInterruption()
+        worker.setParent(self)
+        self.background_workers.add(worker)
+        worker.finished.connect(self.worker_done)
+        if not worker.isRunning():
+            self.background_workers.discard(worker)
+            worker.deleteLater()
+
+    def worker_done(self):
+        worker = self.sender()
+        if worker in self.background_workers:
+            self.background_workers.remove(worker)
+            worker.deleteLater()
 
     def interrupt_commands(self):
         if self.listener:
@@ -71,10 +92,8 @@ class Commands:
                 self.pose("error", worker.message)
             return
         if not worker.action:
-            if target:
-                self.say(worker.message)
             self.pose("error", worker.message)
-            if self.auto.isChecked():
+            if target or self.auto.isChecked():
                 self.say(worker.message)
             return
         if worker.mode == "dictate":
@@ -95,12 +114,18 @@ class Commands:
                 if not self.confirm_action(action, worker.heard):
                     break
             self.voice_action(action)
+            if self.listener:
+                break
 
     def extra_command(self, action):
         method, _, argument = action.partition(":")
         if method in ("goto", "replace"):
             if self.goto(int(argument)-1) and method == "replace":
                 self.dictate_replace()
+            return True
+        if method == "create":
+            self.replace_line = False
+            self.confirm_line(argument)
             return True
         if method == "find":
             self.find_name(argument)
@@ -111,7 +136,7 @@ class Commands:
                  "copy": lambda: self.line_action("copy"), "up": lambda: self.line_action("up"),
                  "down": lambda: self.line_action("down"), "nextblock": lambda: self.block_jump(1),
                  "again": lambda: self.say(self.speech.last),
-                 "review": self.study, "hint": self.study}
+                 "edits": self.edit_history, "review": self.study, "hint": self.study}
         if action in extra:
             extra[action]()
             return True

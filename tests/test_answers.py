@@ -37,3 +37,21 @@ class Assessment(unittest.TestCase):
             gateway.ask(req)
         gateway.consent = lambda q: q == req
         self.assertEqual(gateway.ask(req), "test")
+
+    def test_long_yes_no(self):
+        self.assertTrue(BY_KEY["privacy-1"].assess("Нет, не стоит повторять пароль.")[0])
+        self.assertTrue(BY_KEY["privacy-2"].assess("Да, копия поможет восстановить данные.")[0])
+        self.assertFalse(BY_KEY["privacy-1"].assess("нет, можно")[0])
+        self.assertFalse(BY_KEY["io-0"].assess("Ввод – неправильный ответ.")[0])
+
+    def test_conflicting_terms_and_units(self):
+        from curriculum import INDEX
+        self.assertTrue(INDEX["bits-1"].assess("Двадцать четыре бита.")[0])
+        ok, why = INDEX["bits-1"].assess("24 байта")
+        self.assertFalse(ok)
+        self.assertIn("единицу измерения", why)
+        for key, text in [("memory-2", "на диске и в памяти"), ("more-web-3", "L и W"),
+                          ("search-1", "да, сортировка необязательна"),
+                          ("more-binarysearch-0", "в неупорядоченном и отсортированном"),
+                          ("more-folders-1", "папка и файл")]:
+            self.assertFalse(INDEX[key].assess(text)[0], text)

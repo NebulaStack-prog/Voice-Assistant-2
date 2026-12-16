@@ -45,3 +45,20 @@ class Work(unittest.TestCase):
                 for page in win.pages:
                     page.document.setModified(False)
                 win.close()
+
+    def test_restore_edit_does_not_replace_active_document(self):
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as d:
+            w = Window(QSettings(d+"/история.ini", QSettings.Format.IniFormat))
+            w.new_file()
+            w.editor.insertPlainText("x=3")
+            w.editor.insertPlainText("\nprint x")
+            with patch("workspace.QInputDialog.getItem", side_effect=lambda *a: (a[3][1], True)):
+                w.edit_history()
+            self.assertEqual(len(w.pages), 2)
+            self.assertEqual(w.editor.toPlainText(), "x=3")
+            w.activate_page(0)
+            self.assertEqual(w.editor.toPlainText(), "x=3\nprint x")
+            for page in w.pages:
+                page.document.setModified(False)
+            w.close()

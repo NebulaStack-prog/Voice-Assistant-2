@@ -45,7 +45,7 @@ class Task:
             i = next((i for i, (a, b) in enumerate(zip(text, self.solution)) if a != b),
                      min(len(text), len(self.solution)))
             return False, f"Первое отличие на позиции {i+1}. Проверьте раскладку, пробелы и регистр."
-        verdict = judge(text, self.solution, self.hint)
+        verdict = judge(text, self.solution, self.hint, self.key)
         return verdict.correct, verdict.message
 
 

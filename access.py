@@ -3,7 +3,7 @@ from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QColor
 from PySide6.QtWidgets import (QApplication, QWidget, QPushButton, QCheckBox, QComboBox,
                                QLineEdit, QPlainTextEdit, QDialog, QColorDialog, QVBoxLayout,
-                               QLabel, QMenu, QScrollArea, QSlider, QMessageBox)
+                               QLabel, QMenu, QScrollArea, QSlider, QMessageBox, QListWidget)
 
 COMMON = """Единая справка по клавишам
 Ctrl+F1 – эта справка. Alt+F1 – где я. Shift+F8 – голосовая команда в текущем окне.
@@ -12,7 +12,7 @@ Ctrl+Shift+S – остановить. Ctrl+Shift+M – отключить ил�
 Alt+плюс и Alt+минус – скорость. Ctrl+плюс и Ctrl+минус – размер текста.
 F2 – голоса, профили, цвета и масштаб интерфейса в главном окне.
 Ctrl+Alt+N – новая вкладка. Ctrl+Tab и Ctrl+Shift+Tab – переключение. Ctrl+W – закрыть.
-Ctrl+Z – отменить. Ctrl+Shift+Z – вернуть. Ctrl+F – переменная или поиск по документу.
+Ctrl+Z – отменить. Ctrl+Shift+Z – вернуть. Ctrl+Alt+Z – история правок. Ctrl+F – переменная или поиск по документу.
 Ctrl+Shift+K – удалить строку. Ctrl+Alt+D – дублировать. Alt+вверх и вниз – переместить.
 Alt+влево и вправо – между блоками. Shift+F9 – заменить строку. Ctrl+Alt+H – история переменной.
 В курсе F6 – теория. В документах Alt+вверх и вниз – абзац, Ctrl+PageUp и PageDown – страницы.
@@ -41,7 +41,7 @@ class FocusIndicator(QObject):
         if not isinstance(widget, QWidget):
             return False
         if kind == QEvent.Type.Show and isinstance(widget, (QPushButton, QCheckBox, QComboBox,
-                                                           QPlainTextEdit, QSlider, QLineEdit)):
+                                                           QPlainTextEdit, QSlider, QLineEdit, QListWidget)):
             if not widget.accessibleName():
                 label = widget.text() if isinstance(widget, (QPushButton, QCheckBox)) else widget.window().windowTitle()
                 widget.setAccessibleName(label.replace("&", "") or "Поле")

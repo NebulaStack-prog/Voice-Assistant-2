@@ -6,6 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from queue import Empty, Full, Queue
 from time import monotonic
+from threading import Lock
 
 from dictation import LINES, VALUES, dictation_examples, parse_line, tokens
 from diagnostics import event
@@ -39,6 +40,7 @@ COMMANDS = {
     "перемести строку вверх": "up",
     "перемести строку вниз": "down",
     "следующий блок": "nextblock",
+    "история правок": "edits",
     "открой": "clarify",
     "структура программы": "map",
     "шаг назад": "backward",
@@ -76,8 +78,16 @@ def model_path(root):
     return str(folder)
 
 
-@lru_cache(maxsize=1)
+_model_lock = Lock()
+
+
 def model():
+    with _model_lock:
+        return _load_model()
+
+
+@lru_cache(maxsize=1)
+def _load_model():
     import vosk
     vosk.SetLogLevel(-1)
     return vosk.Model(model_path(MODEL_DIR))
@@ -94,7 +104,7 @@ def decoder(rate, mode="command"):
     if mode == "wake":
         phrases = ["нести", "насти"]
     elif mode != "dictate":
-        phrases.extend(["нести", "потом", "затем", "и затем", "как бы", "ну", "в общем",
+        phrases.extend(["создай переменную икс со значением пять", "нести", "потом", "затем", "и затем", "как бы", "ну", "в общем",
                         "перейди к строке", "измени строку", "замени строку", "найди переменную", *VALUES])
     grammar = json.dumps([*phrases, "[unk]"], ensure_ascii=False)
     recognizer = KaldiRecognizer(model(), rate, grammar)
@@ -131,6 +141,11 @@ def command(result, mode="command"):
     for segment in segments:
         phrase = clean(re.sub(r"\b(?:как бы|в общем|нести|значит|э)\b", " ", segment))
         action = COMMANDS.get(phrase)
+        if phrase.startswith("создай переменную "):
+            proposal = parse_line(phrase)
+            if not proposal or not proposal.startswith("set "):
+                return None
+            action = "create:" + proposal
         line = re.fullmatch(r"(измени строку|замени строку|перейди к строке) (.+)", phrase)
         if line:
             parts = tokens(line[2])
@@ -166,6 +181,8 @@ class Listener(QThread):
     def run(self):
         from time import sleep
         sleep(.22)
+        if self.isInterruptionRequested():
+            return
         try:
             model()
         except FileNotFoundError:
