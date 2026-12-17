@@ -11,6 +11,9 @@ from nesty.academy.study import Study
 from nesty.academy.curriculum import INDEX
 
 
+from nesty.academy.route import GROUPS
+
+
 class MapTests(unittest.TestCase):
     def setUp(self):
         self.app = QApplication.instance() or QApplication([])
@@ -39,7 +42,7 @@ class MapTests(unittest.TestCase):
         self.key(Qt.Key.Key_Escape)
         self.assertTrue(self.r.isVisible())
         self.key(Qt.Key.Key_1, Qt.KeyboardModifier.AltModifier)
-        self.assertTrue(self.r.sections.hasFocus())
+        self.assertTrue(self.r.nodes[0].hasFocus())
         self.key(Qt.Key.Key_Down)
         self.key(Qt.Key.Key_2, Qt.KeyboardModifier.AltModifier)
         self.assertTrue(self.r.nodes[0].hasFocus())
@@ -47,11 +50,27 @@ class MapTests(unittest.TestCase):
         self.key(Qt.Key.Key_Return)
         self.assertEqual(self.d.task, self.r.group[1])
         self.key(Qt.Key.Key_T, Qt.KeyboardModifier.ControlModifier)
-        self.r.sections.setCurrentRow(0)
+        self.r.show_tasks(0)
         self.r.nodes[0].click()
         self.assertEqual(self.d.entry.toPlainText(), "черновик")
 
+    def test_sequential_navigation(self):
+        self.assertEqual(len(self.r.nodes), len(GROUPS))
+        self.key(Qt.Key.Key_1, Qt.KeyboardModifier.AltModifier)
+        self.key(Qt.Key.Key_Return)
+        for i, node in enumerate(self.r.nodes):
+            self.assertTrue(node.hasFocus())
+            self.assertEqual(self.r.selection, GROUPS[0][i])
+            self.key(Qt.Key.Key_Down)
+        self.key(Qt.Key.Key_Escape)
+        self.assertTrue(self.r.nodes[0].hasFocus())
+        self.key(Qt.Key.Key_F11)
+        self.assertTrue(self.d.expanded)
+        self.key(Qt.Key.Key_F11)
+        self.assertFalse(self.d.expanded)
+
     def test_complete_and_continue(self):
+        self.r.nodes[0].click()
         self.r.nodes[0].click()
         self.d.entry.setPlainText("ввод")
         self.key(Qt.Key.Key_Return)
@@ -63,8 +82,8 @@ class MapTests(unittest.TestCase):
 
     def test_all_stops(self):
         seen = set()
-        for row in range(self.r.sections.count()):
-            self.r.sections.setCurrentRow(row)
+        for row in range(len(GROUPS)):
+            self.r.show_tasks(row)
             self.app.processEvents()
             for node, task in zip(self.r.nodes, self.r.group, strict=True):
                 interface = QAccessible.queryAccessibleInterface(node)
@@ -92,7 +111,7 @@ class MapTests(unittest.TestCase):
         d.show()
         d.activateWindow()
         self.app.processEvents()
-        d.route.sections.setCurrentRow(d.route.sections.count()-1)
+        d.route.show_tasks(len(GROUPS)-1)
         self.app.processEvents()
         stop = d.route.nodes[-1]
         stop.setFocus()

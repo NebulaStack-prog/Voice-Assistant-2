@@ -1,227 +1,347 @@
-"""Keyboard-first course map. Every stop is an ordinary accessible button."""
-from PySide6.QtCore import Qt, QTimer, QEvent
-from PySide6.QtGui import QShortcut, QKeySequence
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-                               QListWidget, QScrollArea, QFrame, QSizePolicy, QBoxLayout)
+"""Two levels of native buttons with a single ordered path per page."""
+
+import random
+from PySide6.QtCore import Qt, QPointF, QRectF, QTimer, QEvent
+from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QShortcut
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+    QSizePolicy,
+)
+
 from nesty.academy.curriculum import CATALOG
+from nesty.academy.sky import scene, MINT
+
+K = Qt.Key
+CENTER = Qt.AlignmentFlag.AlignCenter
+UNITS = tuple(dict.fromkeys(t.unit for t in CATALOG))
+GROUPS = tuple(tuple(t for t in CATALOG if t.unit == name) for name in UNITS)
 
 
 class Stop(QPushButton):
-    def __init__(self, route, index, task):
-        super().__init__()
-        self.route, self.index = route, index
-        done = bool(route.study.progress.state(task)[4])
-        current = route.target == task
-        state = "Выполнено" if done else "Продолжить" if current else "Открыть"
-        kind = {"program": "Практика", "predict": "Разбор кода", "type": "Печать"}.get(task.kind, "Вопрос")
-        caption = task.question.splitlines()[0] if task.kind == "short" else task.topic
-        if task.key == "io-0":
-            caption = "Как компьютер использует микрофон?"
-        if task.key == "io-2":
-            caption = "Как прочитать текст на ощупь?"
-        self.setAccessibleName(f"{task.unit}. Задание {index+1} из {len(route.group)}. "
-                               f"{caption}. {kind}. {state}.")
-        self.setAccessibleDescription(task.question)
+    def __init__(self, path, i):
+        super().__init__(str(i + 1), path)
+        self.path, self.i = path, i
+        route = path.route
         self.setAutoDefault(False)
+        side = round((72 if path.block else 82) * path.zoom)
+        self.setFixedSize(side, side)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.clicked.connect(lambda: route.study.open_task(task))
-        self.setObjectName("stop")
-        size = route.px
-        diameter = size(42)
-        self.setMinimumHeight(size(82))
-        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Minimum)
-        row = QHBoxLayout(self)
-        row.setContentsMargins(size(10), size(7), size(10), size(7))
-        row.setSpacing(size(14))
-        circle = QLabel("✓" if done else str(index + 1))
-        circle.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        circle.setFixedSize(diameter, diameter)
-        circle.setStyleSheet(f"border-radius:{diameter//2}px; border:2px solid {route.tint};"
-                             f"background:{route.tint if current or done else route.panel};"
-                             f"color:{route.ink if current or done else route.tint};"
-                             f"font-size:{size(17)}px; font-weight:bold;")
-        row.addWidget(circle)
-        lines = QVBoxLayout()
-        lines.setSpacing(2)
-        for text, color, weight, font in [(caption, route.owner.fg, 700, 16),
-                                          (task.topic + "   ·   " + state if task.kind == "short" else kind + "   ·   " + state, route.tint, 500, 13)]:
-            label = QLabel(text)
-            label.setWordWrap(True)
-            label.setStyleSheet(f"color:{color}; font-size:{size(font)}px; font-weight:{weight};")
-            lines.addWidget(label)
-        row.addLayout(lines, 1)
-        if current:
-            self.setProperty("current", True)
-        for label in self.findChildren(QLabel):
-            label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        if path.block:
+            task = route.group[i]
+            self.done = route.completed(task)
+            self.practice = task.kind == "program"
+            state = "Выполнено" if self.done else "Практикум" if self.practice else "Открыть"
+            name = f"{task.unit}. Задание {i+1} из {len(route.group)}. {task.topic}. {state}"
+            self.setAccessibleDescription(task.question)
+            self.caption = task.topic
+            self.clicked.connect(lambda: route.study.open_task(task))
+        else:
+            group = GROUPS[i]
+            solved = sum(map(route.completed, group))
+            self.done = solved == len(group)
+            self.practice = False
+            name = f"Блок {UNITS[i]}. Выполнено {solved} из {len(group)}"
+            self.caption = UNITS[i].split(" · ")[-1]
+            self.clicked.connect(lambda: route.show_tasks(i))
+        self.setAccessibleName(name)
+        self.setToolTip(name)
 
     def focusInEvent(self, event):
         super().focusInEvent(event)
-        self.route.scroll.ensureWidgetVisible(self, 0, 8)
-        if self.route.owner.narrate.isChecked():
-            self.route.owner.say(self.accessibleName())
+        route = self.path.route
+        route.scroll.ensureWidgetVisible(self, 0, 6)
+        route.select(self)
+        if route.owner.narrate.isChecked():
+            route.owner.say(self.accessibleName())
+
+    def enterEvent(self, event):
+        super().enterEvent(event)
+        self.path.route.caption.setText(self.caption)
+        self.update()
+
+    def leaveEvent(self, event):
+        super().leaveEvent(event)
+        self.path.route.caption.setText(self.path.route.selected_caption)
+        self.update()
 
     def keyPressEvent(self, event):
+        if event.modifiers() != Qt.KeyboardModifier.NoModifier:
+            return super().keyPressEvent(event)
         key = event.key()
-        if event.modifiers() == Qt.KeyboardModifier.NoModifier:
-            if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-                self.click()
-                return
-            if key in (Qt.Key.Key_Left, Qt.Key.Key_Up, Qt.Key.Key_Right, Qt.Key.Key_Down,
-                       Qt.Key.Key_Home, Qt.Key.Key_End):
-                i = self.index + (-1 if key in (Qt.Key.Key_Left, Qt.Key.Key_Up) else 1)
-                if key == Qt.Key.Key_Home:
-                    i = 0
-                if key == Qt.Key.Key_End:
-                    i = len(self.route.nodes)-1
-                self.route.nodes[max(0, min(i, len(self.route.nodes)-1))].setFocus()
-                return
+        if key in (K.Key_Return, K.Key_Enter):
+            self.click()
+            return
+        nodes = self.path.nodes
+        target = {
+            K.Key_Home: 0,
+            K.Key_End: len(nodes) - 1,
+            K.Key_Left: self.i - 1,
+            K.Key_Up: self.i - 1,
+            K.Key_Right: self.i + 1,
+            K.Key_Down: self.i + 1,
+        }
+        if key in target:
+            nodes[max(0, min(len(nodes) - 1, target[key]))].setFocus()
+            return
         super().keyPressEvent(event)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.scale(self.path.zoom, self.path.zoom)
+        r = 23 if self.path.block else 28
+        p.translate(r + 13, r + 10)
+        face, base = ("#74eade", "#218e92")
+        if self.path.block:
+            face, base = ("#ffdb88", "#b57832") if self.practice else ("#aed6f5", "#47789f")
+        if self.done:
+            face, base = MINT, "#209686"
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor("#0c0b21"))
+        p.drawEllipse(QPointF(0, 10), r, r)
+        p.setBrush(QColor(base))
+        p.drawEllipse(QPointF(0, 7), r, r)
+        owner = self.path.route.owner
+        if owner.theme == "custom":
+            face, base = owner.fg, owner.fg
+        if self.hasFocus() and self.property("keyboardFocus") is not False:
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(QColor(owner.focus_color), 3))
+            p.drawEllipse(QPointF(0, 3), r + 8, r + 8)
+        p.translate(0, 5 if self.isDown() else -2 if self.underMouse() else 0)
+        p.setPen(Qt.PenStyle.NoPen)
+        g = QLinearGradient(-r, -r, r * 0.4, r)
+        g.setColorAt(0, QColor(face).lighter(127 if owner.theme != "custom" else 100))
+        g.setColorAt(0.65, QColor(face))
+        p.setBrush(g)
+        p.drawEllipse(QPointF(), r, r)
+        p.setBrush(QColor(255, 255, 255, 155))
+        p.save()
+        p.rotate(-35)
+        p.drawEllipse(QPointF(0, -r * 0.77), r * 0.22, r * 0.065)
+        p.restore()
+        p.setPen(QColor(owner.bg if owner.theme == "custom" else "#08232c"))
+        font = QFont("Segoe UI")
+        font.setPixelSize(round(r * 0.73))
+        font.setWeight(QFont.Weight.ExtraBold)
+        p.setFont(font)
+        p.drawText(QRectF(-r, -r, r * 2, r * 2), CENTER, self.text())
+        if self.done:
+            p.translate(0.77 * r, 0.72 * r)
+            p.setBrush(QColor("#192b45"))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.drawEllipse(QPointF(), 12, 12)
+            p.setPen(QPen(QColor(MINT), 2.5))
+            p.drawLine(-6, 0, -2, 4)
+            p.drawLine(-2, 4, 6, -5)
+
+
+class Path(QWidget):
+    def __init__(self, route, block):
+        super().__init__()
+        self.route, self.block = route, block
+        self.zoom = route.owner.factor
+        self.step = round((78 if block else 90) * self.zoom)
+        count = len(route.group if block else UNITS)
+        self.nodes = [Stop(self, i) for i in range(count)]
+        self.setFixedHeight(self.step * count + 24)
+        self.setMinimumWidth(self.nodes[0].width() + 4)
+        self.setAutoFillBackground(False)
+
+    def resizeEvent(self, event):
+        spread = max(
+            0, min(128 * self.zoom, self.width() * 0.26, (self.width() - self.nodes[0].width()) / 2 - 3)
+        )
+        for i, button in enumerate(self.nodes):
+            x = self.width() / 2 + spread * (0, -0.78, -1, -0.38, 0.55, 1, 0.65, -0.25)[i % 8]
+            button.move(
+                round(x - button.width() / 2), 12 + self.step * i + (self.step - button.height()) // 2
+            )
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        theme = self.route.owner.theme
+        area = event.rect()
+        if theme == "dark":
+            for y in range(area.top() // 500 * 500, area.bottom() + 1, 500):
+                rng = random.Random(y + 75)
+                for _ in range(72):
+                    p.setPen(
+                        QPen(QColor(160, 218, 237, rng.randrange(50, 175)), rng.choice([1, 1.5, 2]))
+                    )
+                    p.drawPoint(rng.randrange(self.width()), y + rng.randrange(500))
+                for _ in range(4):
+                    x, cy = rng.randrange(self.width()), y + rng.randrange(500)
+                    p.setPen(QPen(QColor("#72b3c2"), 1.4))
+                    p.drawLine(x - 3, cy, x + 3, cy)
+                    p.drawLine(x, cy - 4, x, cy + 4)
+        for a, b in zip(self.nodes, self.nodes[1:]):
+            start, end = [QPointF(n.geometry().center()) for n in (a, b)]
+            mid = (start.y() + end.y()) / 2
+            line = QPainterPath(start)
+            line.cubicTo(start.x(), mid, end.x(), mid, end.x(), end.y())
+            color = (MINT if a.done else "#80acbf") if theme == "dark" else self.route.owner.fg
+            pen = QPen(QColor(color), 4 * self.zoom)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            if not self.block:
+                pen.setDashPattern([1.3, 2.8])
+            p.setPen(pen)
+            p.drawPath(line)
+        if theme == "custom" or self.width() < 260 * self.zoom:
+            return
+        for j, i in enumerate(range(1, len(self.nodes), 4)):
+            x = self.width() / 2 + (1 if j % 2 == 0 else -1) * min(144, self.width() * 0.29)
+            scene(
+                p,
+                (j * (1 + self.block // 7) + self.block) % 7,
+                x,
+                12 + self.step * (i + 0.62),
+                min(1, self.width() / 420),
+            )
 
 
 class Route(QWidget):
     def __init__(self, study):
         super().__init__()
         self.study, self.owner = study, study.owner
-        self.units = list(dict.fromkeys(t.unit for t in CATALOG))
-        self.nodes = []
-        self.target = None
-        self.tint, self.panel, self.ink = {
-            "dark": ("#77ead9", "#1b304a", "#09212b"),
-            "light": ("#04665f", "#e7f1f8", "#ffffff")
-        }.get(self.owner.theme, (self.owner.fg, self.owner.bg, self.owner.bg))
-        self.px = lambda n: round(n*self.owner.factor)
-        self.setStyleSheet(f"""
-            QListWidget {{background:{self.panel}; border:2px solid transparent; border-radius:14px;
-                padding:4px; outline:0; font-size:{self.px(14)}px;}}
-            QListWidget::item {{padding:10px 6px; border-radius:8px;}}
-            QListWidget::item:selected {{background:{self.tint};color:{self.ink};}}
-            QPushButton#stop {{background:{self.panel};border:2px solid transparent; padding:0;}}
-            QPushButton#stop[current=true], QPushButton#stop:hover {{border-color:{self.tint};}}
-            QPushButton#stop:focus, QListWidget:focus {{border:2px solid {self.owner.focus_color};}}
-            QScrollArea {{border:none;}}
-        """)
-        root = QVBoxLayout(self)
-        root.setContentsMargins(6, 6, 6, 6)
-        root.setSpacing(12)
-        self.title = QLabel()
-        self.title.setWordWrap(True)
-        self.title.setStyleSheet(f"font-size:{min(42, self.px(24))}px; font-weight:700;")
-        root.addWidget(self.title)
-        self.resume = QPushButton("Продолжить обучение")
-        self.resume.setAutoDefault(False)
-        self.resume.installEventFilter(self)
-        self.resume.setObjectName("resume")
-        self.resume.setStyleSheet(f"""
-            QPushButton#resume {{background:{self.tint};color:{self.ink};border:3px solid {self.tint};}}
-            QPushButton#resume:focus {{border:3px solid {self.ink};}}
-        """)
-        self.resume.setMinimumHeight(self.px(42))
-        self.resume.clicked.connect(lambda: study.open_task(self.selection))
-        root.addWidget(self.resume)
-        self.body = QBoxLayout(QBoxLayout.Direction.LeftToRight)
-        self.body.setSpacing(16)
-        root.addLayout(self.body, 1)
-        self.sections = QListWidget()
-        self.sections.setWordWrap(True)
-        self.sections.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.sections.setAccessibleName("Разделы курса. Стрелки для выбора, Enter для перехода к заданиям")
-        self.sections.addItems(self.units)
-        self.sections.currentRowChanged.connect(self.render)
-        self.sections.itemActivated.connect(lambda *_: self.focus_node())
-        self.body.addWidget(self.sections, 2)
+        self.block = 0
+        self.index = 0
+        self.selected_caption = ""
+        self.path = None
+        self.setStyleSheet(
+            "QScrollArea, QScrollArea > QWidget > QWidget {background:transparent; border:0;}"
+        )
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 2, 0, 2)
+        box.setSpacing(4)
+        row = QHBoxLayout()
+        self.back = QPushButton("←")
+        self.back.setAutoDefault(True)
+        self.back.setAccessibleName("К разделам курса, Esc")
+        self.back.clicked.connect(self.show_blocks)
+        row.addWidget(self.back)
+        self.caption = QLabel()
+        self.caption.setWordWrap(True)
+        self.caption.setAlignment(CENTER)
+        self.caption.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.caption.setStyleSheet(f"font-size:{round(15*self.owner.factor)}px;font-weight:600;")
+        row.addWidget(self.caption, 1)
+        box.addLayout(row)
+        self.title = self.caption
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.body.addWidget(self.scroll, 3)
-        tip = QLabel("Разделы   Alt+1     •     Задания   Alt+2     •     Открыть   Enter     •     Выйти   Esc")
-        tip.setWordWrap(True)
-        root.addWidget(tip)
-        for key, fn in [("Alt+1", self.sections.setFocus), ("Alt+2", self.focus_node),
-                        ("F1", self.repeat), ("Ctrl+Return", self.resume.click)]:
-            QShortcut(QKeySequence(key), self, activated=fn,
-                      context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.scroll.viewport().setAutoFillBackground(False)
+        box.addWidget(self.scroll, 1)
+        self.resume = QPushButton("Продолжить   ·   Enter")
+        self.resume.setAutoDefault(False)
+        self.resume.setObjectName("primary")
+        self.resume.setMinimumHeight(round(38 * self.owner.factor))
+        self.resume.clicked.connect(lambda: study.open_task(self.selection))
+        self.resume.installEventFilter(self)
+        box.addWidget(self.resume)
+        for key, fn in [
+            ("Alt+1", self.show_blocks),
+            ("Alt+2", self.show_selected),
+            ("F1", self.repeat),
+            ("Ctrl+Return", self.resume.click),
+        ]:
+            QShortcut(key, self, activated=fn, context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
 
     def eventFilter(self, obj, event):
-        if (obj is self.resume and event.type() == QEvent.Type.KeyPress
-                and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)):
-            self.resume.click()
-            return True
+        if obj is self.resume and event.type() == QEvent.Type.KeyPress:
+            if event.key() in (K.Key_Return, K.Key_Enter):
+                self.resume.click()
+                return True
+            if event.key() in (K.Key_Up, K.Key_Down):
+                self.nodes[self.index].setFocus()
+                return True
         return super().eventFilter(obj, event)
 
-    def repeat(self):
-        item = self.focusWidget()
-        self.owner.say(item.accessibleName() if isinstance(item, Stop) else self.resume.accessibleName())
+    def completed(self, task):
+        return bool(self.study.progress.state(task)[4])
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self.body.setDirection(QBoxLayout.Direction.TopToBottom if self.width() < self.px(620)
-                               else QBoxLayout.Direction.LeftToRight)
+    def repeat(self):
+        item = self.focusWidget() or self.resume
+        self.owner.say(item.accessibleName())
 
     def refresh(self):
-        t = self.study.task
+        task = self.study.task
         if self.study.passed:
-            t = next((x for x in CATALOG[CATALOG.index(t)+1:] if not self.study.progress.state(x)[4]),
-                     self.study.progress.recommend())
-        self.target = t
-        self.sections.blockSignals(True)
-        self.sections.setCurrentRow(self.units.index(t.unit))
-        self.sections.blockSignals(False)
-        self.render(self.sections.currentRow())
-        name = f"Продолжить   ·   {t.unit.split(' · ')[-1]}   /   {t.topic}"
-        self.resume.setAccessibleName(name)
-        self.resume.setToolTip(name)
-        self.resume.setText("Продолжить   ·   Enter")
+            task = next(
+                (t for t in CATALOG[CATALOG.index(task) + 1 :] if not self.completed(t)),
+                self.study.progress.recommend(),
+            )
+        self.selection = task
+        self.section = UNITS.index(task.unit)
+        if self.path:
+            self.show_tasks(self.section)
+        else:
+            self.show_blocks()
         self.resume.setFocus()
         QTimer.singleShot(0, self, self.intro)
 
     def intro(self):
         if self.isVisible():
-            self.sections.scrollToItem(self.sections.currentItem())
-            self.scroll.ensureWidgetVisible(self.nodes[self.start], 0, 5)
+            self.scroll.ensureWidgetVisible(self.nodes[self.index], 0, 6)
             if self.owner.narrate.isChecked():
-                self.owner.say("Карта курса. " + self.resume.accessibleName() +
-                               ". Enter – продолжить. Альт один – выбрать раздел. Альт два – задания.")
+                self.owner.say(
+                    self.resume.accessibleName() + ". Альт один – разделы. Альт два – задания."
+                )
 
-    def focus_node(self):
-        self.nodes[self.start].setFocus()
+    def show_blocks(self):
+        self.display(0, self.section)
 
-    def render(self, row):
-        if row < 0:
-            return
-        unit = self.units[row]
-        self.group = [t for t in CATALOG if t.unit == unit]
-        done = sum(bool(self.study.progress.state(t)[4]) for t in self.group)
-        title = unit if self.owner.factor < 1.5 else f"Раздел {row+1}"
-        self.title.setText(f"{title}   ·   {done} из {len(self.group)}")
-        next_task = self.target if unit == self.target.unit else next(
-            (task for task in self.group if not self.study.progress.state(task)[4]), self.group[0])
-        self.resume.setText("Продолжить   ·   Enter" if next_task == self.target else "Начать раздел   ·   Enter")
-        self.resume.setAccessibleName(f"{self.resume.text()}. {unit}. {next_task.topic}")
-        self.resume.setToolTip(self.resume.accessibleName())
-        self.selection = next_task
-        self.start = self.group.index(self.target) if self.target in self.group else next(
-            (i for i,t in enumerate(self.group) if not self.study.progress.state(t)[4]), 0)
-        page = QWidget()
-        path = QVBoxLayout(page)
-        path.setContentsMargins(2, 1, 8, 1)
-        path.setSpacing(0)
-        self.nodes = []
-        for i, t in enumerate(self.group):
-            if i:
-                line = QFrame()
-                line.setFixedSize(3, self.px(12))
-                line.setStyleSheet(f"background:{self.tint};")
-                connector = QHBoxLayout()
-                connector.addSpacing(self.px(30))
-                connector.addWidget(line)
-                connector.addStretch()
-                path.addLayout(connector)
-            node = Stop(self, i, t)
-            path.addWidget(node)
-            self.nodes.append(node)
-        path.addStretch()
-        self.scroll.setWidget(page)
-        self.scroll.verticalScrollBar().setValue(0)
-        if self.sections.hasFocus() and self.owner.narrate.isChecked():
-            self.owner.say(self.title.text())
+    def show_selected(self):
+        self.show_tasks(self.section)
+
+    def show_tasks(self, row):
+        self.section = row
+        self.group = GROUPS[row]
+        index = self.group.index(self.selection) if self.selection in self.group else self.first(row)
+        self.display(row + 1, index)
+
+    def first(self, row):
+        return next((i for i, t in enumerate(GROUPS[row]) if not self.completed(t)), 0)
+
+    def display(self, block, index):
+        self.block = block
+        self.back.setVisible(bool(block))
+        self.study.heading.setText(f"Блок {block:02}" if block else "Nesty Academy")
+        items = self.group if block else CATALOG
+        done = sum(map(self.completed, items))
+        self.study.bar.setRange(0, len(items))
+        self.study.bar.setValue(done)
+        self.study.points.setText(f"{done} / {len(items)}")
+        old = self.scroll.takeWidget()
+        if old:
+            old.hide()
+            old.deleteLater()
+        self.path = Path(self, block)
+        self.nodes = self.path.nodes
+        self.scroll.setWidget(self.path)
+        self.path.setAutoFillBackground(False)
+        self.select(self.nodes[index])
+        self.nodes[index].setFocus()
+        QTimer.singleShot(
+            0, self.path, lambda: self.scroll.ensureWidgetVisible(self.nodes[self.index], 0, 6)
+        )
+
+    def select(self, node):
+        self.index = node.i
+        if self.block:
+            self.selection = self.group[node.i]
+        else:
+            self.section = node.i
+            if self.selection not in GROUPS[self.section]:
+                self.selection = GROUPS[self.section][self.first(self.section)]
+        self.selected_caption = node.caption
+        self.caption.setText(node.caption)
+        self.resume.setAccessibleName(f"Открыть задание. {self.selection.unit}. {self.selection.topic}")
+        self.resume.setText("Открыть задание" if self.block else "Продолжить обучение")
