@@ -53,7 +53,7 @@ from nesty.academy import assignments
 from nesty.academy import courses
 
 from nesty.editor.studio import narrate_source, Replay, change_text, describe, hint, python_phrase, translate
-from nesty.audio.speech import Speech, Tone, available
+from nesty.audio.speech import Speech, Tone, VOICES, available
 from nesty.ui.reading import Panel
 from nesty.academy.academy import Academy
 
@@ -65,7 +65,7 @@ Ctrl+Enter – проверить или продолжить. F3 – подск
 F1 – повторить, F8 – ответить голосом, Ctrl+L – прочитать ответ.
 Ctrl+J – рекомендованное задание. Ctrl+K – самопроверка. Ctrl+E – открыть пример в редакторе.
 Ctrl+Shift+M – выключить или включить встроенную речь. Ctrl+плюс и Ctrl+минус меняют размер текста. Ctrl+0 – сброс.
-F11 – развернуть или свернуть рабочую область. F2 – профили и голос Ирина.
+F11 – развернуть или свернуть рабочую область. F2 – профили и голоса Ирина и Денис.
 Alt+F7 – шаг назад, Ctrl+F7 – история значений. Ctrl+I – карта программы.
 Ctrl+B – перевести NLang в учебный Python. Комментарии не переносятся.
 В редакторе Ctrl+Shift+L читает также карту и историю. Ctrl+J – перейти к выводу.
@@ -443,8 +443,13 @@ class Window(Workspace, Commands, Access, QWidget):
         self.silent.toggled.connect(lambda _: self.speech.stop())
         self.narrate = self.option("narrate", "Читать задания курса", True)
         self.preferences_menu.addAction("Выбор и настройка голоса", self.voice_settings)
-        self.irina = self.option("irina", "Голос Ирина · Piper")
-        self.irina.toggled.connect(self.voice_choice)
+        self.voice_actions = {}
+        for key, name in VOICES.items():
+            action = self.preferences_menu.addAction(f"Голос {name} · Piper")
+            action.setCheckable(True)
+            action.triggered.connect(lambda enabled, k=key: self.voice_choice(k, enabled))
+            self.voice_actions[key] = action
+        self.sync_voices()
         self.brief = self.option("brief", "Кратко читать шаги отладки")
         self.tones = self.option("tones", "Звуки шагов отладки")
         self.recovery = self.option("recovery", "Сохранять локальный черновик", True)
@@ -496,7 +501,7 @@ class Window(Workspace, Commands, Access, QWidget):
 
     def closeEvent(self, event):
         if getattr(self, "installation", None):
-            QMessageBox.information(self, "Ирина", "Дождитесь завершения установки голоса.")
+            QMessageBox.information(self, "Голоса", "Дождитесь завершения установки голоса.")
             event.ignore()
             return
         self.wake_timer.stop()
@@ -753,30 +758,36 @@ class Window(Workspace, Commands, Access, QWidget):
             return
         self.installation.deleteLater()
         self.installation = None
-        success = code == 0 and available()
-        message = "Голос установлен. Выберите Ирину в списке." if success else "Проверьте интернет и установку Python 3.12."
+        voice = self.installing_voice
+        success = code == 0 and available(voice)
+        name = VOICES[voice]
+        message = (f"Голос установлен. Выберите «{name} · Piper» в списке." if success
+                   else "Проверьте интернет и установку Python 3.12.")
+        self.sync_voices()
         for dialog in self.findChildren(VoiceSettings):
             dialog.reload()
             dialog.status.setText(message)
-        QMessageBox.information(self, "Голос Ирина", message)
+        QMessageBox.information(self, "Голос " + name, message)
 
-    def voice_choice(self, enabled):
+    def sync_voices(self):
+        selected = self.speech.selected_voice()
+        for key, action in self.voice_actions.items():
+            action.setChecked(key == selected)
+
+    def voice_choice(self, key, enabled):
+        if enabled and not available(key):
+            self.sync_voices()
+            self.voice_settings()
+            return
+        self.speech.choose("@" + key if enabled else self.preferences.value("tts/name", "", type=str))
+        self.sync_voices()
         if enabled:
-            self.preferences.setValue("tts/custom", False)
-        self.speech.stop()
-        if enabled and not available():
-            self.irina.setChecked(False)
-            QMessageBox.information(self, "Голос Ирина",
-                                    "Установите пакет голоса через install_voice.cmd из VA2. "
-                                    "Требуется Python 3.12. Затем включите голос в F2.")
-        elif enabled:
-            self.say("Привет! Я Ирина. Давайте учиться вместе.")
+            self.say(f"Привет! Я {VOICES[key]}. Давайте учиться вместе.")
 
     def fallback(self, reason="Piper недоступен"):
         from nesty.core.diagnostics import event
         event("voice-output")
-        self.preferences.setValue("irina", False)
-        self.irina.setChecked(False)
+        self.sync_voices()
         self.pose("error", reason + ". Системный голос")
 
     def draft_option(self, enabled):

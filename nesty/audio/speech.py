@@ -12,18 +12,23 @@ from PySide6.QtCore import QThread, Signal
 from PySide6.QtTextToSpeech import QTextToSpeech
 
 
-def package_files():
+VOICES = {"irina": "Ирина", "denis": "Денис"}
+
+
+def package_files(voice="irina"):
+    if voice not in VOICES:
+        raise ValueError("Unknown Piper voice")
     if os.name == 'nt':
         root = Path(os.environ["LOCALAPPDATA"]) / "NESTIMS" / "NestyVoice"
         python = root / "Scripts" / "python.exe"
     else:
         root = Path(sys.prefix)
         python = Path(sys.executable)
-    return python, root / "voices" / "ru_RU-irina-medium.onnx"
+    return python, root / "voices" / f"ru_RU-{voice}-medium.onnx"
 
 
-def available():
-    python, model = package_files()
+def available(voice="irina"):
+    python, model = package_files(voice)
     return python.is_file() and model.is_file() and Path(str(model) + ".json").is_file()
 
 
@@ -217,8 +222,9 @@ class Speech(QTextToSpeech):
         if self.retried or not self.last or self.prefs.value("silent", False, type=bool):
             return False
         self.retried = True
-        if available() and not self.neural():
-            self.prefs.setValue("irina", True)
+        backup = next((name for name in VOICES if available(name)), None)
+        if backup and not self.neural():
+            self.choose("@" + backup)
             self.say(self.last, retry=True)
             return True
         for voice in self.availableVoices():
@@ -228,10 +234,27 @@ class Speech(QTextToSpeech):
                 return True
         return False
 
+    def choose(self, key):
+        self.stop()
+        voice = key[1:] if key.startswith("@") else ""
+        self.prefs.setValue("tts/piper", voice)
+        if not voice:
+            self.prefs.setValue("tts/name", key)
+        self.configure()
+
+    def selected_voice(self):
+        if self.prefs.contains("tts/piper"):
+            voice = self.prefs.value("tts/piper", "", type=str)
+        elif self.prefs.value("tts/custom", False, type=bool):
+            voice = "custom"
+        else:
+            voice = "irina" if self.prefs.value("irina", False, type=bool) else ""
+        if voice == "custom":
+            return voice if model_config(self.prefs.value("tts/model", "", type=str)) else ""
+        return voice if voice in VOICES and available(voice) else ""
+
     def neural(self):
-        if self.prefs.value("tts/custom", False, type=bool):
-            return bool(model_config(self.prefs.value("tts/model", "", type=str)))
-        return self.prefs.value("irina", False, type=bool) and available()
+        return bool(self.selected_voice())
 
     def state(self):
         if self.neural():
@@ -253,13 +276,16 @@ class Speech(QTextToSpeech):
         text = pronounce(text, self.prefs.value("tts/literal", False, type=bool))
         if not text.strip():
             return
-        if not self.neural():
+        voice = self.selected_voice()
+        if not voice:
             super().say(text)
             return
         worker = Narrator(self, text, self.prefs.value("slow", False, type=bool))
-        if self.prefs.value("tts/custom", False, type=bool):
+        if voice == "custom":
             worker.model = Path(self.prefs.value("tts/model", "", type=str))
-            worker.rate = model_config(worker.model) or 22050
+        else:
+            worker.model = package_files(voice)[1]
+        worker.rate = model_config(worker.model) or 22050
         worker.speed = max(.5, worker.speed - self.prefs.value("tts/rate", 0, type=int)/150)
         worker.volume = self.prefs.value("tts/volume", 100, type=int)/100
         self.active = worker
@@ -276,7 +302,7 @@ class Speech(QTextToSpeech):
             self.active = None
             if job.failed:
                 self.retried = True
-                self.prefs.setValue("tts/custom", False)
+                self.choose(self.prefs.value("tts/name", "", type=str))
                 self.fallback.emit(job.failure)
                 super().say(job.text)
 
