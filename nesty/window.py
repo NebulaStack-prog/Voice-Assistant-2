@@ -772,12 +772,12 @@ class Window(Workspace, Commands, Access, QWidget):
         elif enabled:
             self.say("Привет! Я Ирина. Давайте учиться вместе.")
 
-    def fallback(self):
+    def fallback(self, reason="Piper недоступен"):
         from nesty.core.diagnostics import event
         event("voice-output")
         self.preferences.setValue("irina", False)
         self.irina.setChecked(False)
-        self.pose("error", "Piper недоступен. Системный голос")
+        self.pose("error", reason + ". Системный голос")
 
     def draft_option(self, enabled):
         if enabled:
