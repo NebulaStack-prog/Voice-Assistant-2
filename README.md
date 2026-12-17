@@ -7,7 +7,7 @@
 | Project Information | Details |
 |---|---|
 | Project ID | NS-027 |
-| Direction | [Social](https://github.com/NebulaStack-prog/NebulaStack-Social) |
+| Direction | Social |
 | Development Phase | Phase III |
 | Version | v0.4.0 Preview |
 | Platform | Windows x64 |
