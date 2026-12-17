@@ -60,6 +60,31 @@ def speak_input(text):
     return ("\n".join(chunks) + "\n").encode("utf-8")
 
 
+# Run inside the isolated NestyVoice interpreter, never in the GUI process.
+# eSpeak's Windows file API can fall back to a build-time D:/a/... path
+# when its data directory contains non-ASCII characters.
+_PIPER_SETUP = """
+import os
+import sys
+from piper.phonemize_espeak import ESPEAK_DATA_DIR
+os.chdir(ESPEAK_DATA_DIR.parent)
+data_dir = ESPEAK_DATA_DIR.name
+if not os.path.isfile(os.path.join(data_dir, "phontab")):
+    sys.exit(42)
+"""
+
+_PIPER_STREAM = _PIPER_SETUP + """
+from piper import PiperVoice, SynthesisConfig
+voice = PiperVoice.load(sys.argv[1], espeak_data_dir=data_dir)
+config = SynthesisConfig(length_scale=float(sys.argv[2]), volume=float(sys.argv[3]))
+for line in sys.stdin:
+    if line.strip():
+        for chunk in voice.synthesize(line.strip(), config):
+            sys.stdout.buffer.write(chunk.audio_int16_bytes)
+            sys.stdout.buffer.flush()
+"""
+
+
 class Narrator(QThread):
     """Stream signed mono PCM, with pipe backpressure even for a long document."""
     def __init__(self, owner, text, slow):
@@ -73,6 +98,7 @@ class Narrator(QThread):
         self.volume = 1.0
         self.process = None
         self.failed = False
+        self.failure = "Сбой синтеза Piper"
 
     def stop(self):
         self.requestInterruption()
@@ -85,16 +111,22 @@ class Narrator(QThread):
 
     def run(self):
         try:
+            self.failure = "Ошибка вывода звука"
             import sounddevice as sd
             with sd.RawOutputStream(samplerate=self.rate, latency="low", channels=1, dtype="int16") as stream:
-                self.stream_to(stream.write)
+                self.failure = "Сбой синтеза Piper"
+                try:
+                    self.stream_to(stream.write)
+                except sd.PortAudioError:
+                    self.failure = "Ошибка вывода звука"
+                    self.failed = True
         except Exception:
             self.failed = True
 
     def stream_to(self, write):
         python, model = package_files()[0], self.model
-        args = [str(python), "-I", "-X", "utf8", "-m", "piper", "-m", str(model),
-                "--output-raw", "--length-scale", str(self.speed), "--volume", str(self.volume)]
+        args = [str(python), "-I", "-X", "utf8", "-c", _PIPER_STREAM,
+                str(model.absolute()), str(self.speed), str(self.volume)]
         with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, cwd=str(model.parent),
                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as proc:
@@ -120,7 +152,10 @@ class Narrator(QThread):
                     if not self.isInterruptionRequested():
                         write(chunk)
                 if not self.isInterruptionRequested():
-                    self.failed = proc.wait() != 0 or empty
+                    code = proc.wait()
+                    self.failed = code != 0 or empty
+                    if code == 42:
+                        self.failure = "Нет таблицы звуков Piper (phontab)"
             finally:
                 if proc.poll() is None:
                     proc.kill()
@@ -129,7 +164,7 @@ class Narrator(QThread):
 
 
 class Speech(QTextToSpeech):
-    fallback = Signal()
+    fallback = Signal(str)
     starting = Signal()
 
     def __init__(self, owner):
@@ -242,7 +277,7 @@ class Speech(QTextToSpeech):
             if job.failed:
                 self.retried = True
                 self.prefs.setValue("tts/custom", False)
-                self.fallback.emit()
+                self.fallback.emit(job.failure)
                 super().say(job.text)
 
     def shutdown(self):
