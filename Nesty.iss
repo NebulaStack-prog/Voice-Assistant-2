@@ -43,4 +43,5 @@ Name: "{group}\Nesty"; Filename: "{app}\NESTY.exe"; WorkingDir: "{app}"
 Name: "{group}\Практические задания"; Filename: "{app}\lessons"
 Name: "{group}\Инструкция"; Filename: "{app}\Nesty.txt"
 Name: "{group}\Установить голос Ирина (нужен Python 3.12 и интернет)"; Filename: "{app}\install_voice.cmd"; WorkingDir: "{app}"
+Name: "{group}\Установить голос Денис (нужен Python 3.12 и интернет)"; Filename: "{app}\install_voice.cmd"; Parameters: "denis"; WorkingDir: "{app}"
 Name: "{autodesktop}\Nesty"; Filename: "{app}\NESTY.exe"; WorkingDir: "{app}"; Tasks: desktop

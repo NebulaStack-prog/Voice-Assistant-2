@@ -5,7 +5,7 @@ import sys
 from PySide6.QtCore import QProcess, Qt
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QComboBox, QSlider, QPushButton,
                                QLabel, QCheckBox, QFileDialog, QMessageBox)
-from nesty.audio.speech import available, model_config
+from nesty.audio.speech import VOICES, available, model_config
 
 
 class VoiceSettings(QDialog):
@@ -50,7 +50,9 @@ class VoiceSettings(QDialog):
         self.status = QLabel("Настройки сохраняются при изменении.")
         self.status.setWordWrap(True)
         box.addWidget(self.status)
-        for label, fn in [("Прослушать", self.preview), ("Установить Ирину", self.install),
+        for label, fn in [("Прослушать", self.preview),
+                          ("Установить Ирину", lambda: self.install("irina")),
+                          ("Установить Дениса", lambda: self.install("denis")),
                           ("Добавить модель Piper", self.add), ("Закрыть", self.accept)]:
             button = QPushButton(label)
             button.clicked.connect(fn)
@@ -62,27 +64,21 @@ class VoiceSettings(QDialog):
         self.combo.addItem("Системный по умолчанию", "")
         for v in self.s.availableVoices():
             self.combo.addItem(v.name() + " · " + v.locale().name(), v.name())
-        if available():
-            self.combo.addItem("Ирина · Piper", "@irina")
+        for key, label in VOICES.items():
+            if available(key):
+                self.combo.addItem(label + " · Piper", "@" + key)
         custom = self.prefs.value("tts/model", "", type=str)
         if custom:
             self.combo.addItem(Path(custom).stem + " · Piper", "@custom")
         name = self.prefs.value("tts/name", "", type=str)
-        if self.s.neural():
-            name = "@custom" if self.prefs.value("tts/custom", False, type=bool) else "@irina"
+        voice = self.s.selected_voice()
+        if voice:
+            name = "@" + voice
         self.combo.setCurrentIndex(max(0, self.combo.findData(name)))
 
     def select(self, index):
-        self.s.stop()
-        key = self.combo.itemData(index) or ""
-        self.prefs.setValue("tts/custom", key == "@custom")
-        self.window_owner.irina.blockSignals(True)
-        self.window_owner.irina.setChecked(key == "@irina")
-        self.window_owner.irina.blockSignals(False)
-        self.prefs.setValue("irina", key == "@irina")
-        if not key.startswith("@"):
-            self.prefs.setValue("tts/name", key)
-        self.s.configure()
+        self.s.choose(self.combo.itemData(index) or "")
+        self.window_owner.sync_voices()
         self.sliders["pitch"].setEnabled(not self.s.neural())
 
     def adjust(self, key, value):
@@ -101,14 +97,14 @@ class VoiceSettings(QDialog):
         if not path:
             return
         if not model_config(path):
-            self.status.setText("Нужны модель ONNX и файл .onnx.json с частотой звука. Сначала установите Ирину.")
+            self.status.setText("Нужны модель ONNX и файл .onnx.json с частотой звука. Сначала установите Ирину или Дениса.")
             return
         self.prefs.setValue("tts/model", path)
         self.reload()
         self.combo.setCurrentIndex(self.combo.findData("@custom"))
         self.select(self.combo.currentIndex())
 
-    def install(self):
+    def install(self, voice):
         owner = self.window_owner
         if getattr(owner, "installation", None) is not None:
             self.status.setText("Установка уже идёт.")
@@ -117,8 +113,9 @@ class VoiceSettings(QDialog):
         if sys.platform != "win32" or not (directory/"install_voice.cmd").is_file():
             self.status.setText("Установщик голоса доступен в версии Windows.")
             return
-        if QMessageBox.question(self, "Ирина", "Загрузить Piper и русскую модель? Требуются интернет и Python 3.12.") != QMessageBox.StandardButton.Yes:
+        if QMessageBox.question(self, VOICES[voice], f"Загрузить голос «{VOICES[voice]}» для Piper? Требуются интернет и Python 3.12.") != QMessageBox.StandardButton.Yes:
             return
+        owner.installing_voice = voice
         owner.installation = proc = QProcess(owner)
         proc.setWorkingDirectory(str(directory))
         proc.setStandardOutputFile(QProcess.nullDevice())
@@ -126,4 +123,4 @@ class VoiceSettings(QDialog):
         proc.finished.connect(owner.voice_installed)
         proc.errorOccurred.connect(owner.voice_install_error)
         self.status.setText("Установка продолжается в фоне. Не закрывайте Nesty.")
-        proc.start(os.environ.get("COMSPEC", "cmd.exe"), ["/d", "/c", "install_voice.cmd", "quiet"])
+        proc.start(os.environ.get("COMSPEC", "cmd.exe"), ["/d", "/c", "install_voice.cmd", voice, "quiet"])
