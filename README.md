@@ -28,7 +28,8 @@ Press **Ctrl+T** to open the map. Press **Enter** to resume or choose any of the
 | Alt+1 / Alt+2 | Focus sections or exercises on the map |
 | Arrows / Enter | Select and open a lesson |
 | Ctrl+Enter | Check the answer or advance |
-| Esc | Return to the map from a regular lesson, then exit |
+| Esc | Step back from lesson to exercises, sections, then home |
+| F11 | Expand or restore the course window |
 | Ctrl+E | Open the editor from the home screen |
 | F7 / Alt+F7 | Step forward or back through code |
 | Ctrl+Shift+S / Ctrl+Shift+M | Stop speech or toggle built-in narration |

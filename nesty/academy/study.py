@@ -1,7 +1,7 @@
 """Accessible, non-destructive course workspace with local practice and self-check."""
 import random
-from PySide6.QtCore import QEvent, Qt, QTimer
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtCore import QEvent, Qt, QTimer, QRectF
+from PySide6.QtGui import QPainter, QColor, QPen, QRadialGradient, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QGridLayout, QHBoxLayout,
                                QLabel, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
                                QSizePolicy, QVBoxLayout, QWidget, QStackedWidget)
@@ -26,6 +26,10 @@ class Study(QDialog):
     def __init__(self, owner, mode="continue"):
         super().__init__(owner)
         self.owner = owner
+        self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.expanded = False
+        self.setWindowIcon(owner.windowIcon())
         self.collection = mode if isinstance(mode, list) else []
         if self.collection:
             mode = self.collection[0]
@@ -45,7 +49,7 @@ class Study(QDialog):
         self.setMinimumSize(220 if narrow else 400, 460)
         self.setWindowTitle("Nesty · Курс информатики и программирования")
         self.setStyleSheet("""
-            QDialog {background:#0d192b;}
+            QDialog {background:transparent;}
             QLabel#heading {font-size:21px; font-weight:bold; color:#8ef6e3;}
             QComboBox {background:#20324d; padding:8px; border:1px solid #536984; border-radius:8px;}
             QComboBox QAbstractItemView {background:#132238; selection-background-color:#376688;}
@@ -60,7 +64,7 @@ class Study(QDialog):
         area = self.screen().availableGeometry()
         self.resize(min(980, area.width()-24), min(760, area.height()-48))
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setContentsMargins(19, 16, 19, 17)
         layout.setSpacing(4)
         top = QVBoxLayout() if narrow else QHBoxLayout()
         self.heading = QLabel("NESTY   /   Практика")
@@ -73,6 +77,19 @@ class Study(QDialog):
         self.points = QLabel()
         self.points.setWordWrap(True)
         top.addWidget(self.points)
+        tools = QHBoxLayout()
+        for icon, name, fn in [("□", "Изменить размер окна, F11", self.expand),
+                               ("×", "Закрыть курс", self.accept)]:
+            control = QPushButton(icon)
+            control.setFixedSize(round(33*owner.factor),round(33*owner.factor))
+            control.setAccessibleName(name)
+            control.setToolTip(name)
+            control.setStyleSheet("padding:0;font-size:19px")
+            control.setAutoDefault(False)
+            control.clicked.connect(fn)
+            tools.addWidget(control)
+        top.addLayout(tools)
+        QShortcut("F11",self,activated=self.expand)
         layout.addLayout(top)
         self.bar = QProgressBar()
         self.bar.setAccessibleName("Выполнено заданий")
@@ -181,7 +198,50 @@ class Study(QDialog):
         if self.route and self.lesson.isVisible() and not self.exam and not self.worker:
             self.show_map()
             return
+        if self.route and self.route.isVisible() and self.route.block:
+            self.route.show_blocks()
+            return
         super().reject()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self.windowHandle():
+            self.windowHandle().startSystemMove()
+        else:
+            super().mousePressEvent(event)
+
+    def paintEvent(self, event):
+        with QPainter(self) as p:
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            r = min(30, self.width() * 0.055)
+            bg = QRadialGradient(
+                self.width() * 0.5, self.height() * 0.4, max(self.width(), self.height()) * 0.6
+            )
+            bg.setColorAt(0, QColor("#203f54"))
+            bg.setColorAt(0.62, QColor("#142237"))
+            bg.setColorAt(1, QColor("#0e1625"))
+            p.setBrush(bg if self.owner.theme == "dark" else QColor(self.owner.bg))
+            p.setPen(QPen(QColor("#34455c"), 1))
+            p.drawRoundedRect(QRectF(0.5, 0.5, self.width() - 1, self.height() - 1), r, r)
+
+    def expand(self):
+        self.expanded = not self.expanded
+        self.fit()
+
+    def fit(self):
+        area = self.screen().availableGeometry()
+        center = self.geometry().center() if self.isVisible() else self.owner.geometry().center()
+        if self.expanded:
+            self.setGeometry(area)
+            return
+        if self.pages.currentWidget() == self.route:
+            side = max(460, self.owner.width())
+            self.resize(min(side, area.width() - 20), min(side, area.height() - 48))
+        else:
+            self.resize(min(980, area.width() - 20), min(760, area.height() - 48))
+        self.move(
+            max(area.x(), min(area.right() + 1 - self.width(), center.x() - self.width() // 2)),
+            max(area.y(), min(area.bottom() + 1 - self.height(), center.y() - self.height() // 2)),
+        )
 
     def show_map(self):
         if self.custom or self.exam or self.worker:
@@ -196,12 +256,15 @@ class Study(QDialog):
         self.pages.setCurrentWidget(self.route)
         self.setWindowTitle("Nesty Academy · Карта курса")
         self.route.refresh()
+        self.fit()
 
     def open_task(self, task):
         self.owner.speech.stop()
         self.pages.setCurrentWidget(self.lesson)
         self.setWindowTitle("Nesty Academy · Задание")
         self.map_button.show()
+        self.fit()
+        self.update_stats()
         self.heading.setText(f"Задание {self.group.index(task)+1} из {len(self.group)}" if task in self.group else "Практика")
         if task != self.task or self.passed:
             self.jump(task)
@@ -214,7 +277,7 @@ class Study(QDialog):
         self.rearrange()
 
     def rearrange(self):
-        columns = max(1, min(5, int((self.width()-24) // (215*self.owner.factor))))
+        columns = max(1, min(5, int((self.width()-40) // (215*self.owner.factor))))
         for idx in range(5):
             self.grid.setColumnMinimumWidth(idx, round(192*self.owner.factor) if idx < columns else 0)
         if columns != getattr(self, "columns", 0):
