@@ -1,6 +1,6 @@
 # Nesty – Voice Assistant 2
 
-<img src="assets/VA2.png" width="200" alt="Nesty emblem">
+<img src="VA2.jpg" width="200" alt="Nesty emblem">
 
 > Write a line. Hear it run.
 
@@ -98,14 +98,6 @@ py -3.12 -m venv .venv
 Press **F2** and open **Выбор и настройка голоса**. Choose **Установить Дениса** or **Установить Ирину**. After installation, select the voice and press **Прослушать** to hear a sample. Both voices can be installed together. Setup requires Python 3.12 and an internet connection. Speech synthesis runs locally.
 
 For microphone input when running from source, run `.\.venv\Scripts\python.exe prepare_voice.py` once. For offline setup, place `vosk-model-small-ru-0.22.zip` beside the script first. The script verifies the archive checksum.
-
-## 📖 Development
-
-Run the test suite from the repository root.
-
-```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
-```
 
 ## 📸 Screenshots
 
