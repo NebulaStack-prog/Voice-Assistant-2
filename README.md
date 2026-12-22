@@ -20,7 +20,7 @@
 
 Students can open a lesson, write a loop and step through it with the keyboard. Nesty reads the code aloud and announces changes to variables. If a value looks unexpected, the student can step back and listen to the previous state.
 
-Press **Ctrl+1** to try **Server on a Pixel**, a five-step preview of Nesty’s interactive IT lessons. Navigate a simulated phone terminal, calculate a port in Python and check a sample AI suggestion against the server log. The simulation runs offline and opens no network ports.
+Open **Courses** with **Ctrl+T** and use the selector at the top (**Alt+0**) to switch between computer science and **Server on a Phone**. The second course simulates eight steps in Termux on Android, from preparing a web page to checking the server log and stopping the process. It opens no network ports.
 
 ## 📋 Key Features
 
@@ -38,10 +38,12 @@ Press **Ctrl+1** to try **Server on a Pixel**, a five-step preview of Nesty’s 
 
 ## 🖥 Interface
 
-Press **Ctrl+T** on the home screen and **Enter** to resume a lesson. All exercises can be completed without a microphone.
+Press **Ctrl+T** on the home screen and **Enter** to resume the selected course. All exercises can be completed without a microphone.
 
 | Key | Action |
 |---|---|
+| Alt+0 | Focus the course selector |
+| F1 / F6 | Read the full computer science task or its theory |
 | Alt+1 / Alt+2 | Focus sections or exercises on the map |
 | Arrows / Enter | Select and open a section or exercise |
 | Ctrl+Enter | Check the answer or advance |
@@ -103,7 +105,7 @@ For microphone input when running from source, run `.\.venv\Scripts\python.exe p
 
 ## 📸 Screenshots
 
-![Nesty home screen and the first step of the simulated Pixel server mission](docs/pixel.png)
+![Server on a Phone course map and first lesson](docs/phone.png)
 
 ![Nesty Academy showing the section map and the numbered exercises inside a section](docs/course.png)
 

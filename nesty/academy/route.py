@@ -4,6 +4,7 @@ import random
 from PySide6.QtCore import Qt, QPointF, QRectF, QTimer, QEvent
 from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QShortcut
 from PySide6.QtWidgets import (
+    QComboBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -14,6 +15,8 @@ from PySide6.QtWidgets import (
 )
 
 from nesty.academy.curriculum import CATALOG
+from nesty.academy.mission import Mission, STAGES, completed
+from nesty.ui.access import run_window
 from nesty.academy.sky import scene, MINT
 
 K = Qt.Key
@@ -31,7 +34,14 @@ class Stop(QPushButton):
         side = round((72 if path.block else 82) * path.zoom)
         self.setFixedSize(side, side)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        if path.block:
+        if route.phone:
+            self.done = completed(route.owner.preferences, i)
+            self.practice = bool(STAGES[i].pattern)
+            self.caption = STAGES[i].title
+            state = "Выполнено" if self.done else "Открыть"
+            name = f"Урок {i+1} из {len(STAGES)}. {self.caption}. {state}"
+            self.clicked.connect(lambda: route.open_phone(i))
+        elif path.block:
             task = route.group[i]
             self.done = route.completed(task)
             self.practice = task.kind == "program"
@@ -220,6 +230,14 @@ class Route(QWidget):
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 2, 0, 2)
         box.setSpacing(4)
+        self.courses = QComboBox()
+        self.courses.setAccessibleName("Выбор курса, Alt+0")
+        self.courses.addItems(["Информатика и программирование", "Сервер на телефоне"])
+        self.courses.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.courses.setMinimumContentsLength(8)
+        self.courses.setCurrentIndex(int(self.owner.preferences.value("course/phoneSelected", False, type=bool)))
+        self.courses.currentIndexChanged.connect(self.change_course)
+        box.addWidget(self.courses)
         row = QHBoxLayout()
         self.back = QPushButton("←")
         self.back.setAutoDefault(True)
@@ -243,10 +261,12 @@ class Route(QWidget):
         self.resume.setAutoDefault(False)
         self.resume.setObjectName("primary")
         self.resume.setMinimumHeight(round(38 * self.owner.factor))
-        self.resume.clicked.connect(lambda: study.open_task(self.selection))
+        self.resume.clicked.connect(self.open_selected)
         self.resume.installEventFilter(self)
+        self.courses.installEventFilter(self)
         box.addWidget(self.resume)
         for key, fn in [
+            ("Alt+0", self.courses.setFocus),
             ("Alt+1", self.show_blocks),
             ("Alt+2", self.show_selected),
             ("F1", self.repeat),
@@ -254,7 +274,50 @@ class Route(QWidget):
         ]:
             QShortcut(key, self, activated=fn, context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
 
+    @property
+    def phone(self):
+        return self.courses.currentIndex() == 1
+
+    def change_course(self, index):
+        self.owner.speech.stop()
+        self.owner.preferences.setValue("course/phoneSelected", self.phone)
+        if self.phone:
+            self.show_phone()
+        else:
+            self.show_blocks()
+        self.courses.setFocus()
+
+    def show_phone(self, index=None):
+        self.group = STAGES
+        if index is None:
+            index = next((i for i in range(len(STAGES)) if not completed(self.owner.preferences, i)), 0)
+        self.display(1, index)
+
+    def open_selected(self):
+        if self.phone:
+            self.open_phone(self.index)
+        else:
+            self.study.open_task(self.selection)
+
+    def open_phone(self, index):
+        self.nodes[index].setFocus()
+        self.owner.speech.stop()
+        dialog = Mission(self.owner, index)
+        dialog.setParent(self.study, dialog.windowFlags())
+        run_window(dialog, self.owner)
+        self.owner.speech.stop()
+        target = dialog.index
+        if dialog.pending and target + 1 < len(STAGES):
+            target += 1
+        self.show_phone(target)
+        QTimer.singleShot(0, self.path, self.nodes[target].setFocus)
+        dialog.deleteLater()
+
     def eventFilter(self, obj, event):
+        if obj is self.courses and event.type() == QEvent.Type.KeyPress:
+            if event.key() in (K.Key_Return, K.Key_Enter) and not self.courses.view().isVisible():
+                self.nodes[self.index].setFocus()
+                return True
         if obj is self.resume and event.type() == QEvent.Type.KeyPress:
             if event.key() in (K.Key_Return, K.Key_Enter):
                 self.resume.click()
@@ -280,7 +343,9 @@ class Route(QWidget):
             )
         self.selection = task
         self.section = UNITS.index(task.unit)
-        if self.path:
+        if self.phone:
+            self.show_phone()
+        elif self.path:
             self.show_tasks(self.section)
         else:
             self.show_blocks()
@@ -292,14 +357,20 @@ class Route(QWidget):
             self.scroll.ensureWidgetVisible(self.nodes[self.index], 0, 6)
             if self.owner.narrate.isChecked():
                 self.owner.say(
-                    self.resume.accessibleName() + ". Альт один – разделы. Альт два – задания."
+                    self.resume.accessibleName() + ". Альт ноль – выбор курса."
                 )
 
     def show_blocks(self):
-        self.display(0, self.section)
+        if self.phone:
+            self.courses.setFocus()
+        else:
+            self.display(0, self.section)
 
     def show_selected(self):
-        self.show_tasks(self.section)
+        if self.phone:
+            self.nodes[self.index].setFocus()
+        else:
+            self.show_tasks(self.section)
 
     def show_tasks(self, row):
         self.section = row
@@ -312,10 +383,13 @@ class Route(QWidget):
 
     def display(self, block, index):
         self.block = block
-        self.back.setVisible(bool(block))
-        self.study.heading.setText(f"Блок {block:02}" if block else "Nesty Academy")
+        self.back.setVisible(bool(block) and not self.phone)
+        self.study.heading.setText(f"Блок {block:02}" if block and not self.phone else "Курсы")
         items = self.group if block else CATALOG
-        done = sum(map(self.completed, items))
+        if self.phone:
+            done = sum(completed(self.owner.preferences, i) for i in range(len(STAGES)))
+        else:
+            done = sum(map(self.completed, items))
         self.study.bar.setRange(0, len(items))
         self.study.bar.setValue(done)
         self.study.points.setText(f"{done} / {len(items)}")
@@ -335,6 +409,12 @@ class Route(QWidget):
 
     def select(self, node):
         self.index = node.i
+        if self.phone:
+            self.caption.setText(node.caption)
+            self.selected_caption = node.caption
+            self.resume.setText("Повторить урок" if node.done else "Начать урок")
+            self.resume.setAccessibleName(node.accessibleName())
+            return
         if self.block:
             self.selection = self.group[node.i]
         else:

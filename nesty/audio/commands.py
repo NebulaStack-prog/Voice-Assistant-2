@@ -75,6 +75,9 @@ class Commands:
             if action in ("again", "code"):
                 target.route.repeat()
                 return
+            if target.route.phone:
+                target.route.open_selected()
+                return
             target.open_task(target.route.selection)
             if action != "study":
                 self.in_dialog(target, action)
