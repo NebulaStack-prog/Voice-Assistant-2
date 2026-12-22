@@ -2,7 +2,7 @@
 [Setup]
 AppId=NESTIMS.Nesty
 AppName=Nesty
-AppVersion=0.4.0
+AppVersion=0.5.0
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 SetupIconFile=VA2.ico

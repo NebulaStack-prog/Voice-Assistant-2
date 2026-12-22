@@ -1,4 +1,4 @@
-name: Nesty 0.4 - accessible Windows x64
+name: Nesty 0.5 - accessible Windows x64
 on:
   push:
     branches: [main]
@@ -60,7 +60,7 @@ jobs:
         run: |
           Copy-Item ../vosk-model-small-ru-0.22 -Destination . -Recurse
           python -m PyInstaller --noconfirm --clean --onedir --windowed --name NESTY --collect-submodules PySide6.QtTextToSpeech --collect-all vosk --collect-all _sounddevice_data --hidden-import _cffi_backend --add-data "vosk-model-small-ru-0.22:vosk-model-small-ru-0.22" --add-data "VOSK-LICENSE.txt:." main.py
-      - name: Check 0.2 to 0.4 upgrade and repeat installation in a Cyrillic directory
+      - name: Check 0.2 to 0.5 upgrade and repeat installation in a Cyrillic directory
         timeout-minutes: 12
         shell: pwsh
         run: |
@@ -103,6 +103,6 @@ jobs:
           Write-Output "Installer SHA256 $((Get-FileHash $setup -Algorithm SHA256).Hash)"
       - uses: actions/upload-artifact@v4
         with:
-          name: Nesty-0.4-Windows-x64
+          name: Nesty-0.5-Windows-x64
           path: dist/Nesty-Setup.exe
           if-no-files-found: error
