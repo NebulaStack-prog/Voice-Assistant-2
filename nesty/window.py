@@ -47,6 +47,7 @@ from PySide6.QtWidgets import (
 
 from nesty.editor.engine import Bandit, run, spoken_code
 from nesty.academy.study import Study
+from nesty.academy.mission import Mission
 from nesty.core.profiles import Profiles
 from nesty.academy import assignments
 
@@ -59,7 +60,7 @@ from nesty.academy.academy import Academy
 
 HELP = """Nesty · Справка
 Ctrl+Alt+O – открыть задание преподавателя. Создание задания и экспорт прогресса – в меню F2.
-Ctrl+T – курс, Ctrl+Y – тренажёр печати, Ctrl+P – прогресс.
+Ctrl+1 – демо «Сервер на Pixel». Ctrl+T – курс, Ctrl+Y – тренажёр печати, Ctrl+P – прогресс.
 В курсе Alt+1 и Alt+2 выбирают раздел и задание. Alt+3 – текст, Alt+4 – ответ, Alt+5 – результат.
 Ctrl+Enter – проверить или продолжить. F3 – подсказка, повторно – решение.
 F1 – повторить, F8 – ответить голосом, Ctrl+L – прочитать ответ.
@@ -273,7 +274,12 @@ class Window(Workspace, Commands, Access, QWidget):
         self.caption.setWordWrap(False)
         layout.addWidget(self.caption)
         self.home = QWidget()
-        row = QHBoxLayout(self.home)
+        home_box = QVBoxLayout(self.home)
+        home_box.setContentsMargins(0, 0, 0, 0)
+        self.demo = button("Демо · Сервер на Pixel · Ctrl+1", self.mission)
+        home_box.addWidget(self.demo)
+        row = QHBoxLayout()
+        home_box.addLayout(row)
         row.setSpacing(12)
         self.course_button = button("Курс", lambda: self.study(), "face", True)
         self.course_button.setAccessibleName("Курс информатики и программирования, Ctrl+T")
@@ -307,6 +313,7 @@ class Window(Workspace, Commands, Access, QWidget):
             ("Shift+F7", self.reset_debug),
             ("F2", self.settings),
             ("Ctrl+T", self.study),
+            ("Ctrl+1", self.mission),
             ("Ctrl+Alt+O", lambda: assignments.load(self)),
             ("Ctrl+P", lambda: self.study("report")),
             ("Ctrl+Y", lambda: self.study("type")),
@@ -669,6 +676,19 @@ class Window(Workspace, Commands, Access, QWidget):
         panel = Panel(self, live, help_text)
         run_window(panel, self)
         panel.deleteLater()
+
+    def mission(self):
+        self.cancel_voice()
+        self.speech.stop()
+        self.greeting.stop()
+        self.robot.animate(False)
+        dialog = Mission(self)
+        run_window(dialog, self)
+        self.speech.stop()
+        dialog.deleteLater()
+        self.robot.animate(self.motion.isChecked())
+        if dialog.course_requested:
+            self.study()
 
     def study(self, mode="continue"):
         self.cancel_voice()

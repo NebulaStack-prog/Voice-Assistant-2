@@ -9,7 +9,7 @@
 | Project ID | NS-027 |
 | Direction | Social |
 | Development Phase | Phase III |
-| Version | v0.4.0 Preview |
+| Version | v0.5.0 MVP |
 | Platform | Windows x64 |
 | Language | Python |
 | Status | Testing |
@@ -19,6 +19,8 @@
 **Nesty** is a Russian-language desktop application that helps blind and low-vision students learn programming. It is the first project in the Social branch of the NESTIMS ecosystem.
 
 Students can open a lesson, write a loop and step through it with the keyboard. Nesty reads the code aloud and announces changes to variables. If a value looks unexpected, the student can step back and listen to the previous state.
+
+Press **Ctrl+1** to try **Server on a Pixel**, a five-step preview of Nesty’s interactive IT lessons. Navigate a simulated phone terminal, calculate a port in Python and check a sample AI suggestion against the server log. The simulation runs offline and opens no network ports.
 
 ## 📋 Key Features
 
@@ -78,7 +80,7 @@ Press **Ctrl+T** on the home screen and **Enter** to resume a lesson. All exerci
 ### Windows installer
 
 1. Sign in to GitHub and open a successful Windows build.
-2. Download the **Nesty-0.4-Windows-x64** artifact and extract the ZIP archive.
+2. Download the **Nesty-0.5-Windows-x64** artifact and extract the ZIP archive.
 3. Run `Nesty-Setup.exe`. Select the microphone component if you want voice input.
 
 The preview installer is unsigned. Check compatibility with your screen reader before classroom use.
@@ -100,6 +102,8 @@ Press **F2** and open **Выбор и настройка голоса**. Choose 
 For microphone input when running from source, run `.\.venv\Scripts\python.exe prepare_voice.py` once. For offline setup, place `vosk-model-small-ru-0.22.zip` beside the script first. The script verifies the archive checksum.
 
 ## 📸 Screenshots
+
+![Nesty home screen and the first step of the simulated Pixel server mission](docs/pixel.png)
 
 ![Nesty Academy showing the section map and the numbered exercises inside a section](docs/course.png)
 
