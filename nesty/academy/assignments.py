@@ -80,7 +80,7 @@ def create(owner):
     if not ok:
         return
     try:
-        data = make_assignment(owner.editor.toPlainText(), owner.python_mode, question, values.split())
+        data = make_assignment(owner.editor.toPlainText(), False, question, values.split())
     except ValueError as exc:
         QMessageBox.warning(owner, "Проверьте программу и данные", str(exc))
         return

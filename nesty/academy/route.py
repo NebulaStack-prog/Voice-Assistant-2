@@ -1,10 +1,10 @@
 """Two levels of native buttons with a single ordered path per page."""
 
 import random
-from PySide6.QtCore import Qt, QPointF, QRectF, QTimer, QEvent
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QShortcut
+from PySide6.QtCore import Qt, QSize, QPointF, QRectF, QTimer, QEvent
+from PySide6.QtGui import QIcon, QPixmap, QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QShortcut
 from PySide6.QtWidgets import (
-    QComboBox,
+    QButtonGroup, QToolButton,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -216,6 +216,33 @@ class Path(QWidget):
             )
 
 
+def course_icon(phone):
+    pix = QPixmap(288, 208)
+    pix.fill(Qt.GlobalColor.transparent)
+    with QPainter(pix) as p:
+        p.scale(4, 4)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        gradient = QLinearGradient(0, 0, 72, 52)
+        gradient.setColorAt(0, QColor("#9585ff" if phone else "#13d5b6"))
+        gradient.setColorAt(1, QColor("#5851d4" if phone else "#008981"))
+        p.setBrush(gradient)
+        p.drawRoundedRect(0, 0, 72, 52, 12, 12)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor("white"), 4, Qt.PenStyle.SolidLine,
+                      Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        if phone:
+            p.drawRoundedRect(23, 8, 24, 36, 5, 5)
+            p.drawLine(32, 38, 38, 38)
+            p.drawLine(32, 9, 38, 9)
+        else:
+            for x, dx in ((24, -10), (48, 10)):
+                p.drawLine(x, 17, x+dx, 26)
+                p.drawLine(x, 35, x+dx, 26)
+            p.drawLine(40, 13, 32, 39)
+    return QIcon(pix)
+
+
 class Route(QWidget):
     def __init__(self, study):
         super().__init__()
@@ -230,14 +257,35 @@ class Route(QWidget):
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 2, 0, 2)
         box.setSpacing(4)
-        self.courses = QComboBox()
-        self.courses.setAccessibleName("Выбор курса, Alt+0")
-        self.courses.addItems(["Информатика и программирование", "Сервер на телефоне"])
-        self.courses.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.courses.setMinimumContentsLength(8)
-        self.courses.setCurrentIndex(int(self.owner.preferences.value("course/phoneSelected", False, type=bool)))
-        self.courses.currentIndexChanged.connect(self.change_course)
-        box.addWidget(self.courses)
+        self.courses = QButtonGroup(self)
+        strip = QHBoxLayout()
+        strip.setSpacing(12)
+        strip.addStretch()
+        accent = "#68dcff" if self.owner.theme == "dark" else self.owner.fg
+        scale = self.owner.factor
+        for index, name in enumerate(("Информатика", "Сервер на телефоне")):
+            tile = QToolButton()
+            tile.setText(name)
+            tile.setAccessibleName(name if index else "Информатика и программирование")
+            tile.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+            tile.setIcon(course_icon(index))
+            tile.setIconSize(QSize(72, 52) * min(scale, 1.35))
+            tile.setCheckable(True)
+            tile.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            tile.setStyleSheet(f"""
+                QToolButton {{border:2px solid transparent; border-radius:17px;
+                    padding:6px; color:{self.owner.fg}; font-weight:600; background:transparent;}}
+                QToolButton:hover {{background:rgba(125,170,210,35);}}
+                QToolButton:checked {{border-color:{accent}; background:rgba(105,196,255,24);}}
+                QToolButton[keyboardFocus=true]:focus {{border:2px dashed {self.owner.focus_color};}}
+            """)
+            self.courses.addButton(tile, index)
+            strip.addWidget(tile)
+        strip.addStretch()
+        box.addLayout(strip)
+        selected = self.owner.preferences.value("course/phoneSelected", False, type=bool)
+        self.courses.button(int(selected)).setChecked(True)
+        self.courses.idToggled.connect(self.change_course)
         row = QHBoxLayout()
         self.back = QPushButton("←")
         self.back.setAutoDefault(True)
@@ -263,10 +311,11 @@ class Route(QWidget):
         self.resume.setMinimumHeight(round(38 * self.owner.factor))
         self.resume.clicked.connect(self.open_selected)
         self.resume.installEventFilter(self)
-        self.courses.installEventFilter(self)
+        for tile in self.courses.buttons():
+            tile.installEventFilter(self)
         box.addWidget(self.resume)
         for key, fn in [
-            ("Alt+0", self.courses.setFocus),
+            ("Alt+0", self.focus_course),
             ("Alt+1", self.show_blocks),
             ("Alt+2", self.show_selected),
             ("F1", self.repeat),
@@ -276,16 +325,21 @@ class Route(QWidget):
 
     @property
     def phone(self):
-        return self.courses.currentIndex() == 1
+        return self.courses.checkedId() == 1
 
-    def change_course(self, index):
+    def focus_course(self):
+        self.courses.checkedButton().setFocus()
+
+    def change_course(self, index, checked):
+        if not checked:
+            return
         self.owner.speech.stop()
         self.owner.preferences.setValue("course/phoneSelected", self.phone)
         if self.phone:
             self.show_phone()
         else:
             self.show_blocks()
-        self.courses.setFocus()
+        self.focus_course()
 
     def show_phone(self, index=None):
         self.group = STAGES
@@ -314,8 +368,12 @@ class Route(QWidget):
         dialog.deleteLater()
 
     def eventFilter(self, obj, event):
-        if obj is self.courses and event.type() == QEvent.Type.KeyPress:
-            if event.key() in (K.Key_Return, K.Key_Enter) and not self.courses.view().isVisible():
+        if event.type() == QEvent.Type.KeyPress and isinstance(obj, QToolButton):
+            if event.key() in (K.Key_Left, K.Key_Up, K.Key_Right, K.Key_Down):
+                self.courses.button(int(event.key() in (K.Key_Right, K.Key_Down))).click()
+                return True
+            if event.key() in (K.Key_Return, K.Key_Enter):
+                obj.click()
                 self.nodes[self.index].setFocus()
                 return True
         if obj is self.resume and event.type() == QEvent.Type.KeyPress:
@@ -357,12 +415,12 @@ class Route(QWidget):
             self.scroll.ensureWidgetVisible(self.nodes[self.index], 0, 6)
             if self.owner.narrate.isChecked():
                 self.owner.say(
-                    self.resume.accessibleName() + ". Альт ноль – выбор курса."
+                    self.resume.accessibleName()
                 )
 
     def show_blocks(self):
         if self.phone:
-            self.courses.setFocus()
+            self.focus_course()
         else:
             self.display(0, self.section)
 

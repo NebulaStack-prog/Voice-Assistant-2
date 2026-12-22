@@ -3,7 +3,8 @@ from dataclasses import replace
 from hashlib import sha256
 import json
 from pathlib import Path
-from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QLineEdit,
+from nesty.ui.access import RoundedDialog
+from PySide6.QtWidgets import (QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QLineEdit,
                                QPlainTextEdit, QComboBox, QMessageBox, QFileDialog, QListWidget)
 from nesty.academy import assignments
 
@@ -83,7 +84,7 @@ def note(prefs, task, correct, reason):
     prefs.setValue("activity/class", json.dumps(history[-100:], ensure_ascii=False))
 
 
-class Builder(QDialog):
+class Builder(RoundedDialog):
     def __init__(self, owner):
         super().__init__(owner)
         self.owner = owner
@@ -112,7 +113,6 @@ class Builder(QDialog):
         self.hints = control("До пяти подсказок, по одной на строку", QPlainTextEdit())
         self.lang = control("Язык", QComboBox())
         self.lang.addItems(["NLang", "Python"])
-        self.lang.setCurrentIndex(int(owner.python_mode))
         self.cases = control("Проверки, по строке на пару x и результат через пробел", QPlainTextEdit("1 2\n3 6"))
         for actions in [[("Добавить", self.append), ("Заменить", self.update_row), ("Удалить", self.remove)],
                         [("Импорт", self.load), ("Экспорт", self.export), ("Закрыть", self.reject)]]:

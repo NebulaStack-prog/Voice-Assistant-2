@@ -52,62 +52,12 @@ from nesty.academy import assignments
 
 from nesty.academy import courses
 
-from nesty.editor.studio import narrate_source, Replay, change_text, describe, hint, python_phrase, translate
+from nesty.editor.studio import narrate_source, Replay, change_text, describe, hint
 from nesty.audio.speech import Speech, Tone, VOICES, available
 from nesty.ui.reading import Panel
 from nesty.academy.academy import Academy
 
-HELP = """Nesty · Справка
-Ctrl+Alt+O – открыть задание преподавателя. Создание задания и экспорт прогресса – в меню F2.
-Ctrl+T – курсы, Alt+0 на карте – выбрать курс, Ctrl+Y – тренажёр печати, Ctrl+P – прогресс.
-В курсе Alt+1 и Alt+2 выбирают раздел и задание. Alt+3 – текст, Alt+4 – ответ, Alt+5 – результат.
-Ctrl+Enter – проверить или продолжить. F3 – подсказка, повторно – решение.
-F1 – повторить, F8 – ответить голосом, Ctrl+L – прочитать ответ.
-Ctrl+J – рекомендованное задание. Ctrl+K – самопроверка. Ctrl+E – открыть пример в редакторе.
-Ctrl+Shift+M – выключить или включить встроенную речь. Ctrl+плюс и Ctrl+минус меняют размер текста. Ctrl+0 – сброс.
-F11 – развернуть или свернуть рабочую область. F2 – профили и голоса Ирина и Денис.
-Alt+F7 – шаг назад, Ctrl+F7 – история значений. Ctrl+I – карта программы.
-Ctrl+B – перевести NLang в учебный Python. Комментарии не переносятся.
-В редакторе Ctrl+Shift+L читает также карту и историю. Ctrl+J – перейти к выводу.
-
-Ctrl+H – обучение. F2 – настройки и инструменты. Ctrl+E – редактор.
-Ctrl+N – пустой NLang. Ctrl+Shift+N – пример Python.
-Ctrl+O – открыть. Ctrl+S – сохранить. F12 – копия.
-Ctrl+R – запуск. F7 – один шаг. Shift+F7 – сброс.
-Ctrl+G – к строке. F4 – к ошибке. F6 – прочитать строку.
-Ctrl+L – прочитать текст. Ctrl+Shift+L – результат.
-Ctrl+Shift+S – остановить озвучивание.
-Ctrl+D – документы. Ctrl+M – субтитры, затем F8 для начала и остановки.
-
-F8 – команда, F9 – диктовка строки NLang или Python.
-После сигнала говорите до 6 секунд. Esc отменяет.
-Примеры для F9
-Создай переменную икс со значением пять
-Прибавь один к икс
-Вычти один из переменной икс
-Умножь переменную икс на два
-Повтори пять раз
-Конец цикла
-Выведи икс
-Покажи значение переменной икс
-Икс равно двадцать пять
-Икс плюс два
-Если икс больше или равно десяти
-Иначе
-Конец условия
-Пока икс больше нуля
-Конец пока
-Имена – икс, игрек, зет, сумма. Числа от нуля до ста.
-NLang: set x to 10, x += 2, x = x * 3, print x + 1.
-Сравнения: >, <, >=, <=, ==, !=. Деление / и // целочисленное.
-F8 понимает варианты команд, например «Выполни код» и «Озвучь вывод».
-Запуск, создание и сброс голосом требуют Enter.
-Enter вставляет строку, Esc отменяет. Ctrl+Z отменяет вставку.
-
-Учебный Python поддерживает присваивания, целые числа, одну операцию в выражении, print, if, while и for i in range(n). Импорты и произвольные функции недоступны.
-При ошибке микрофона проверьте устройство по умолчанию и разрешения Windows. Для исходников установите модель через python prepare_voice.py.
-"""
-from nesty.audio.voice import COMMANDS, Listener
+from nesty.audio.voice import Listener
 from nesty.ui.robot import MOODS, Robot
 
 EXAMPLE = """set s to 0
@@ -170,8 +120,7 @@ def side_for(area):
     )
 
 
-from nesty.ui.access import Access, COMMON, FocusIndicator, run_window
-HELP = COMMON + HELP
+from nesty.ui.access import Access, FocusIndicator, run_window
 
 
 from nesty.editor.workspace import Workspace, CodeField
@@ -187,16 +136,15 @@ class Window(Workspace, Commands, Access, QWidget):
         if not hasattr(app, "focus_indicator"):
             app.focus_indicator = FocusIndicator(app)
             app.installEventFilter(app.focus_indicator)
-        self.help_text = HELP + "\n\nКоманды F8\n" + "\n".join(COMMANDS)
-        self.python_mode = False
         self.debugger = None
         self.listener = None
         self.setWindowTitle("Nesty · NLang")
         self.setWindowIcon(QIcon(str(Path(__file__).resolve().parents[1] / "VA2.jpg")))
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
+        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, False)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         area = self.screen().availableGeometry()
-        side = side_for(area)
+        self.base_side = side = side_for(area)
         self.setFixedSize(side, side)
         self.move(area.center() - self.rect().center())
         self.preferences = (
@@ -267,11 +215,6 @@ class Window(Workspace, Commands, Access, QWidget):
         self.status = QLabel()
         self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.status)
-        self.caption = QLabel("Ctrl+T · Курсы   F1 · Справка   F2 · Настройки")
-        self.caption.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.caption.setStyleSheet("color:#b1c2da; font-size:13px")
-        self.caption.setWordWrap(False)
-        layout.addWidget(self.caption)
         self.home = QWidget()
         row = QHBoxLayout(self.home)
         row.setSpacing(12)
@@ -315,11 +258,9 @@ class Window(Workspace, Commands, Access, QWidget):
             ("Ctrl+=", lambda: self.zoom(1)),
             ("Ctrl+-", lambda: self.zoom(-1)),
             ("Ctrl+0", lambda: self.zoom(0)),
-            ("F11", self.expand),
             ("Alt+F7", self.backward),
             ("Ctrl+F7", self.timeline),
             ("Ctrl+I", self.structure),
-            ("Ctrl+B", self.to_python),
             ("Ctrl+J", self.focus_result),
             ("F4", self.go_to_error),
         ]:
@@ -341,7 +282,6 @@ class Window(Workspace, Commands, Access, QWidget):
         menu = QMenu(self.file_button)
         for label, key, fn in [
             ("Создать NLang", "Ctrl+N", self.new_file),
-            ("Пример Python", "Ctrl+Shift+N", self.new_python),
             ("Открыть…", "Ctrl+O", self.open_file),
             ("Сохранить", "Ctrl+S", self.save_file),
             ("Сохранить как…", "F12", lambda: self.save_file(True)),
@@ -357,7 +297,6 @@ class Window(Workspace, Commands, Access, QWidget):
         menu.addAction("Шаг назад · Alt+F7", self.backward)
         menu.addAction("История · Ctrl+F7", self.timeline)
         menu.addAction("Структура · Ctrl+I", self.structure)
-        menu.addAction("Перевести в Python · Ctrl+B", self.to_python)
         menu.addAction("Восстановить черновик", self.restore_draft)
         menu.addAction("Сбросить отладку · Shift+F7", self.reset_debug)
         self.file_button.setMenu(menu)
@@ -371,7 +310,6 @@ class Window(Workspace, Commands, Access, QWidget):
         self.init_workspace(menu.addMenu("Редактирование и вкладки"))
         self.output = QPlainTextEdit()
         self.output.setReadOnly(True)
-        self.output.setPlaceholderText("Запустите код клавишами Ctrl+R")
         for field, name in [
             (self.editor, "Редактор NLang"),
             (self.output, "Результат и диагностика"),
@@ -474,9 +412,9 @@ class Window(Workspace, Commands, Access, QWidget):
     def update_title(self):
         name = self.path.name if self.path else "Без имени"
         dirty = self.editor.document().isModified()
-        lang = "Python" if self.python_mode else "NLang"
+        lang = "NLang"
         self.setWindowTitle(f"{self.page+1}/{len(self.pages)} · {name}{' *' if dirty else ''} – Nesty · {lang}")
-        self.file_button.setText(("Py" if self.python_mode else "Файл") + (" *" if dirty else ""))
+        self.file_button.setText("Файл" + (" *" if dirty else ""))
         description = name + (", есть изменения" if dirty else "")
         self.file_button.setToolTip(description)
         self.file_button.setAccessibleName("Файл, " + description)
@@ -518,8 +456,8 @@ class Window(Workspace, Commands, Access, QWidget):
         else:
             event.ignore()
 
-    def load_program(self, path, source, python=False):
-        self.set_python(python)
+    def load_program(self, path, source):
+        self.debugger = None
         self.speech.stop()
         self.path = path
         self.editor.setPlainText(source)
@@ -535,11 +473,14 @@ class Window(Workspace, Commands, Access, QWidget):
 
     def open_file(self):
         filename, _ = QFileDialog.getOpenFileName(
-            self, "Открыть программу", str(self.path or ""), "Программы (*.nlang *.py *.txt)"
+            self, "Открыть программу", str(self.path or ""), "Программы (*.nlang *.txt)"
         )
         if not filename:
             return
         path = Path(filename)
+        if path.suffix.lower() not in (".nlang", ".txt"):
+            self.pose("ready", "Выберите файл .nlang или .txt")
+            return
         try:
             with path.open("r", encoding="utf-8-sig") as stream:
                 source = stream.read(50001)
@@ -550,18 +491,22 @@ class Window(Workspace, Commands, Access, QWidget):
             return
         if self.path or self.editor.document().isModified():
             self.add_page()
-        self.load_program(path, source, path.suffix.lower() == ".py")
+        self.load_program(path, source)
 
     def save_file(self, save_as=False):
         path = self.path
         if save_as or path is None:
             filename, _ = QFileDialog.getSaveFileName(
-                self, "Сохранить программу", str(path or ("Программа.py" if self.python_mode else "Программа.nlang")),
-                "Python (*.py)" if self.python_mode else "NLang (*.nlang)"
+                self, "Сохранить программу", str(path or "Программа.nlang"),
+                "NLang (*.nlang)"
             )
             if not filename:
                 return False
             path = Path(filename)
+            if path.suffix.lower() != ".nlang":
+                path = Path(filename + ".nlang")
+                if path.exists() and QMessageBox.question(self, "Заменить файл?", path.name) != QMessageBox.StandardButton.Yes:
+                    return False
         source = self.editor.toPlainText()
         if len(source) > 50000 or "\x00" in source:
             QMessageBox.warning(self, "Не удалось сохранить файл",
@@ -654,7 +599,6 @@ class Window(Workspace, Commands, Access, QWidget):
     def switch(self, editing):
         self.panel.setVisible(editing)
         self.home.setVisible(not editing)
-        self.caption.setVisible(not editing)
         size = 16 if editing else min(34, self.width() // 17)
         self.status.setStyleSheet(f"font-size:{round(size*self.factor)}px; font-weight:600")
         self.pose(
@@ -663,10 +607,10 @@ class Window(Workspace, Commands, Access, QWidget):
         (self.editor if editing else self.course_button).setFocus()
         self.update()
 
-    def show_panel(self, live=False, help_text=None):
+    def show_panel(self, live=False):
         self.cancel_voice()
         self.speech.stop()
-        panel = Panel(self, live, help_text)
+        panel = Panel(self, live)
         run_window(panel, self)
         panel.deleteLater()
 
@@ -705,7 +649,7 @@ class Window(Workspace, Commands, Access, QWidget):
             self.pose("ready")
 
     def voice_help(self):
-        self.show_panel(help_text=self.help_text)
+        self.help_from(self)
 
     def text_size(self):
         base = 21 if self.large.isChecked() else 15
@@ -717,15 +661,6 @@ class Window(Workspace, Commands, Access, QWidget):
         offset = (self.text_size() - base) // 3
         self.preferences.setValue("zoom", max(-2, min(15, offset + delta)) if delta else 0)
         self.apply_access()
-
-    def expand(self):
-        if self.width() < self.screen().availableGeometry().width():
-            size = self.screen().availableGeometry().size()
-            self.setFixedSize(size)
-        else:
-            side = side_for(self.screen().availableGeometry())
-            self.setFixedSize(side, side)
-        self.move(self.screen().availableGeometry().center() - self.rect().center())
 
     def profile(self, name):
         self.large.setChecked(name == "large")
@@ -821,20 +756,6 @@ class Window(Workspace, Commands, Access, QWidget):
             field.setStyleSheet(f"QPlainTextEdit {{font-size:{size}px; {colors}}}"
                                 f"QPlainTextEdit[keyboardFocus=true]:focus {{border:2px solid {self.field_focus()};}}")
         self.speech.configure()
-        if hasattr(self, "caption"):
-            self.caption.setStyleSheet(f"font-size:{round((16 if self.large.isChecked() else 13)*getattr(self, 'factor', 1))}px")
-            self.caption.setText("Ctrl+T · Курсы   F1 · Справка" if self.large.isChecked() or self.width() < 350*getattr(self, "factor", 1)
-                                 else "Ctrl+T · Курсы   F1 · Справка   F2 · Настройки")
-
-    def set_python(self, enabled):
-        self.python_mode = enabled
-        self.editor.setAccessibleName("Редактор Python" if enabled else "Редактор NLang")
-        self.debugger = None
-        self.update_title()
-
-    def new_python(self):
-        if self.confirm_changes():
-            self.load_program(None, "s = 0\nfor i in range(10):\n    s += i\nprint(s)", True)
 
     def dictate(self, replace=False):
         self.replace_line = replace
@@ -844,13 +765,7 @@ class Window(Workspace, Commands, Access, QWidget):
     def confirm_line(self, line):
         self.switch(True)
         box = QMessageBox(self)
-        if self.python_mode:
-            try:
-                line = python_phrase(line, self.editor.textCursor().block().text())
-            except ValueError as exc:
-                self.report_error(str(exc))
-                return
-        box.setWindowTitle("Диктовка Python" if self.python_mode else "Диктовка NLang")
+        box.setWindowTitle("Диктовка NLang")
         box.setTextFormat(Qt.TextFormat.PlainText)
         prompt = "Заменить текущую строку?" if self.replace_line else "Вставить после текущей строки?"
         box.setText(prompt + "\n" + line)
@@ -878,7 +793,7 @@ class Window(Workspace, Commands, Access, QWidget):
             return
         cursor = self.editor.textCursor()
         cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock)
-        if self.replace_line or (self.python_mode and not cursor.block().text().strip()):
+        if self.replace_line:
             cursor.movePosition(QTextCursor.MoveOperation.StartOfBlock, QTextCursor.MoveMode.KeepAnchor)
             cursor.insertText(line)
         else:
@@ -904,25 +819,10 @@ class Window(Workspace, Commands, Access, QWidget):
 
     def structure(self):
         try:
-            self.show_info(describe(self.editor.toPlainText(), self.python_mode,
+            self.show_info(describe(self.editor.toPlainText(), False,
                                     self.editor.textCursor().blockNumber() + 1))
         except ValueError as exc:
             self.report_error(str(exc))
-
-    def to_python(self):
-        if self.python_mode:
-            self.show_info("Уже открыт Python")
-            return
-        try:
-            target = translate(self.editor.toPlainText())
-        except ValueError as exc:
-            self.show_info(str(exc))
-            return
-        if QMessageBox.question(self, "Перевод в учебный Python",
-                                "Открыть перевод в новом документе? Вместо end используются отступы. "
-                                "Комментарии не переносятся. Деление округляется вниз.") == QMessageBox.StandardButton.Yes and self.confirm_changes():
-            self.load_program(None, target, True)
-            self.editor.document().setModified(True)
 
     def timeline(self):
         self.show_info(self.debugger.history() if self.debugger else "Начните отладку клавишей F7.")
@@ -941,7 +841,7 @@ class Window(Workspace, Commands, Access, QWidget):
             self.error_line = None
             self.result_title.show()
             self.output.clear()
-            self.debugger = Replay(source, self.python_mode)
+            self.debugger = Replay(source, False)
         try:
             number, variables, output, detail, changes = self.debugger.move(offset)
         except IndexError as exc:
@@ -998,7 +898,7 @@ class Window(Workspace, Commands, Access, QWidget):
             result += "\n" + [
                 "Проверь указанную строку.",
                 "Проверь имена переменных и синтаксис.",
-                "Пример: x = 5, затем print(x)." if self.python_mode else "Пример: set x to 5, затем print x.",
+                "Пример: set x to 5, затем print x.",
             ][self.pending]
             for b in self.feedback:
                 b.show()
@@ -1189,7 +1089,7 @@ class Window(Workspace, Commands, Access, QWidget):
         self.pose("thinking")
         self.robot.repaint()
         try:
-            result = run(self.editor.toPlainText(), self.python_mode) or "Нет вывода"
+            result = run(self.editor.toPlainText(), False) or "Нет вывода"
             self.pose("happy", "Выполнено")
         except ValueError as exc:
             self.report_error(str(exc))

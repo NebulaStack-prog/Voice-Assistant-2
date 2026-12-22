@@ -51,19 +51,19 @@ class StudioTests(unittest.TestCase):
         self.assertEqual([s[0] for s in steps], [1, 2, 3, 2, 3, 5])
         self.assertEqual([s[1]["s"] for s in steps], [1, 1, 4, 4, 7, 7])
 
-    def test_python_editor(self):
+    def test_nlang_editor(self):
         w = self.window()
-        w.new_python()
+        w.load_program(None, "set s to 0\nrepeat 9 times\ns += 5\nend repeat\nprint s")
         w.execute()
         self.assertEqual(w.output.toPlainText(), "45")
         w.step()
         self.assertIn("s = 0", w.output.toPlainText())
-        w.editor.setPlainText("print(undefined)")
+        w.editor.setPlainText("print undefined")
         self.assertIsNone(w.debugger)
         w.step()
         self.assertEqual(w.error_line, 1)
         w.new_file()
-        self.assertFalse(w.python_mode)
+        self.assertEqual(w.editor.accessibleName(), "Редактор NLang")
 
     def test_voice_input(self):
         w = self.window()

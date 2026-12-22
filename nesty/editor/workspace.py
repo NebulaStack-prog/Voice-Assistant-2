@@ -12,7 +12,6 @@ from PySide6.QtWidgets import QPlainTextDocumentLayout, QInputDialog, QMessageBo
 class Buffer:
     document: QTextDocument
     path: object = None
-    python: bool = False
     position: int = 0
     edits: deque = field(default_factory=lambda: deque(maxlen=50))
 
@@ -60,7 +59,7 @@ class Workspace:
             QShortcut(QKeySequence(key), self, activated=fn)
 
     def capture(self):
-        self.pages[self.page] = Buffer(self.editor.document(), self.path, self.python_mode,
+        self.pages[self.page] = Buffer(self.editor.document(), self.path,
                                        self.editor.textCursor().position(), self.pages[self.page].edits)
 
     def record_edit(self):
@@ -79,9 +78,8 @@ class Workspace:
         names = [f"{i+1}. {len(source)} символов. {source[-65:]}" for i, source in enumerate(revisions)]
         name, ok = QInputDialog.getItem(self, "История правок", "Восстановить версию в новой вкладке", names, 0, False)
         if ok:
-            python = self.python_mode
             self.add_page()
-            self.load_program(None, revisions[names.index(name)], python)
+            self.load_program(None, revisions[names.index(name)])
             self.editor.document().setModified(True)
             self.save_draft()
 
@@ -94,7 +92,7 @@ class Workspace:
         item = self.pages[self.page]
         self.path = item.path
         self.editor.setDocument(item.document)
-        self.set_python(item.python)
+        self.debugger = None
         self.edited()
         cursor = self.editor.textCursor()
         cursor.setPosition(min(item.position, item.document.characterCount()-1))
@@ -214,7 +212,7 @@ class Workspace:
             self.clear_draft()
             return
         self.capture()
-        copies = [[page.python, page.document.toPlainText()] for page in self.pages
+        copies = [[False, page.document.toPlainText()] for page in self.pages
                   if page.document.isModified() and page.document.characterCount() <= 50001]
         if not copies:
             self.clear_draft()
@@ -246,9 +244,10 @@ class Workspace:
         if QMessageBox.question(self, "Черновики", f"Восстановить несохранённые документы ({len(copies)})?") != QMessageBox.StandardButton.Yes:
             self.clear_draft()
             return
-        for mode, source in copies:
+        # Recover legacy tabs as unsaved text, never as executable language modes.
+        for _, source in copies:
             if self.editor.document().isModified() or self.path:
                 self.add_page()
-            self.load_program(None, source, mode)
+            self.load_program(None, source)
             self.editor.document().setModified(True)
         self.save_draft()

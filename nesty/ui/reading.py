@@ -66,13 +66,12 @@ class Reader(QThread):
 
 
 class Panel(Navigation, QDialog):
-    def __init__(self, owner, live=False, help_text=None):
+    def __init__(self, owner, live=False):
         super().__init__(owner)
         self.owner = owner
         self.live = live
-        self.help_mode = bool(help_text)
         self.worker = None
-        self.setWindowTitle("Субтитры" if live else "Справка" if help_text else "Чтение документов")
+        self.setWindowTitle("Субтитры" if live else "Чтение документов")
         self.setStyleSheet(f"QDialog {{background:{owner.bg}; color:{owner.fg};}}")
         self.resize(580, 420)
         layout = QVBoxLayout(self)
@@ -100,11 +99,8 @@ class Panel(Navigation, QDialog):
             self.toggle = self.add("Начать", "F8", self.listen)
             self.add("Сохранить", "Ctrl+S", self.save)
         else:
-            if help_text:
-                self.text.setPlainText(help_text)
-            else:
-                self.navigation()
-                self.open_button = self.add("Открыть", "Ctrl+O", self.open_document)
+            self.navigation()
+            self.open_button = self.add("Открыть", "Ctrl+O", self.open_document)
             self.add("Читать", "Ctrl+L", self.read)
             self.add("Стоп", "Ctrl+Shift+S", owner.speech.stop)
         self.add("Закрыть", "Esc", self.reject)
@@ -204,7 +200,7 @@ class Panel(Navigation, QDialog):
                 QMessageBox.warning(self, "Ошибка записи", str(exc))
 
     def done(self, result):
-        if not self.live and not self.help_mode:
+        if not self.live:
             self.remember()
         self.owner.speech.stop()
         if self.worker:

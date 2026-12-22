@@ -3,8 +3,9 @@ import re
 from typing import NamedTuple
 
 from PySide6.QtCore import Qt, QTimer, QEvent
+from nesty.ui.access import RoundedDialog
 from PySide6.QtGui import QShortcut
-from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QLineEdit, QProgressBar,
+from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QProgressBar,
                                QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
 
@@ -110,7 +111,7 @@ def check(index, answer):
     return "Проверь адрес 127.0.0.1 и открой корень сайта без других путей."
 
 
-class Mission(QDialog):
+class Mission(RoundedDialog):
     def __init__(self, owner, index=0):
         super().__init__(owner)
         self.owner = owner
@@ -124,7 +125,7 @@ class Mission(QDialog):
         panel = "#091323" if dark else owner.bg
         size = round(16 * owner.factor)
         self.setStyleSheet(f"""
-            QDialog, QWidget#page {{background:{bg};}}
+            QDialog, QWidget#page {{background:{bg};border-radius:22px;}}
             QLabel, QLineEdit, QPushButton {{font-size:{size}px; color:{owner.fg};}}
             QLabel#accent {{color:{ink};font-weight:bold;}}
             QLabel#headline {{font-size:{round(size*1.6)}px;font-weight:bold;}}
@@ -193,7 +194,8 @@ class Mission(QDialog):
         self.tools = []
         for name, fn in (("Озвучить · F1", self.repeat), ("Подсказка · F3", self.hint),
                          ("К карте · Esc", self.reject)):
-            b = QPushButton(name)
+            b = QPushButton(name.split(" · ")[0])
+            b.setAccessibleName(name)
             b.setAutoDefault(False)
             b.clicked.connect(fn)
             row.addWidget(b)

@@ -1,8 +1,9 @@
 """Guided practice in a separate, unsaved workspace."""
 from PySide6.QtCore import QEvent, Qt
+from nesty.ui.access import RoundedDialog
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtTextToSpeech import QTextToSpeech
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QHBoxLayout,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QHBoxLayout,
                                QLabel, QPlainTextEdit, QPushButton, QVBoxLayout)
 from nesty.editor.engine import run, trace
 from nesty.ui.robot import Robot
@@ -46,7 +47,7 @@ class Instruction(QLabel):
             self.setMinimumHeight(max(0, self.heightForWidth(self.width())))
 
 
-class Academy(QDialog):
+class Academy(RoundedDialog):
     def __init__(self, owner):
         super().__init__(owner)
         self.owner = owner
@@ -59,7 +60,7 @@ class Academy(QDialog):
         self.index = 0
         self.setWindowTitle("Nesty · Знакомство с интерфейсом")
         self.setStyleSheet("""
-            QDialog { background: #101b2c; }
+            QDialog { background: #101b2c; border-radius:22px; }
             QLabel#heading { font-size: 22px; font-weight: bold; }
             QLabel#progress { color: #74eade; font-weight: bold; }
             QLabel#task { font-size: 16px; }
@@ -88,6 +89,11 @@ class Academy(QDialog):
         labels.addWidget(self.progress)
         labels.addWidget(self.title)
         head.addLayout(labels, 1)
+        close = QPushButton("×")
+        close.setAccessibleName("Закрыть обучение")
+        close.setAutoDefault(False)
+        close.clicked.connect(self.reject)
+        head.addWidget(close)
         layout.addLayout(head)
         self.menu = QComboBox()
         self.menu.setAccessibleName("Выбрать или повторить урок")
@@ -134,7 +140,8 @@ class Academy(QDialog):
         self.next = self.button(actions, "Далее", self.proceed)
         self.next.setObjectName("primary")
         self.next.setDefault(True)
-        self.footer = QLabel("F1 · Повторить     Ctrl+Shift+S · Тишина     Esc · Выйти")
+        self.footer = QLabel()
+        self.footer.hide()
         self.footer.setStyleSheet("color:"+owner.fg)
         self.footer.setWordWrap(True)
         layout.addWidget(self.footer)
@@ -184,7 +191,8 @@ class Academy(QDialog):
             if self.owner.silent.isChecked():
                 return
             if self.owner.speech.state() == QTextToSpeech.State.Error:
-                self.footer.setText("Нет системного голоса. F1 · Повторить    Esc · Выйти")
+                self.footer.setText("Нет системного голоса")
+                self.footer.show()
             else:
                 keys = {"Ctrl+T": "контрол тэ", "Ctrl+Shift+S": "контрол шифт эс", "Ctrl+H": "контрол эйч",
                         "Ctrl+E": "контрол и", "Ctrl+R": "контрол эр", "Ctrl+D": "контрол ди",
@@ -227,11 +235,8 @@ class Academy(QDialog):
         self.progress.setText(f"NESTY ACADEMY    /    Пройдено {len(self.done_ids)} из 8")
         if index == 0:
             self.title.setText("Привет! Я Nesty")
-            self.task.setText("Ctrl+T открывает курс информатики и программирования. "
-                              "Enter – знакомство с интерфейсом. F1 повторяет подсказку. "
-                              "Ctrl+Shift+S останавливает речь. Ctrl+H вернёт к урокам.")
+            self.task.setText("Настройте Nesty и нажмите Enter. Перейти сразу к курсам – Ctrl+T.")
             self.next.setText("Начать" if self.resume == 1 else f"Продолжить с урока {self.resume}")
-            self.message.setText("Ctrl+Shift+M отключает встроенную речь для экранного диктора.")
         elif index == 9:
             self.title.setText("Практика завершена")
             missed = [str(i) for i in range(1, 9) if str(i) not in self.done_ids]

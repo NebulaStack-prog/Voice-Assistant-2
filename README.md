@@ -26,7 +26,7 @@ Open **Courses** with **Ctrl+T** and use the selector at the top (**Alt+0**) to 
 
 - **Nesty Academy** – 175 exercises across 20 sections with a course map, saved progress and drafts
 
-- **Code editor** – NLang and a limited educational subset of Python with step-by-step execution
+- **Code editor** – NLang with step-by-step execution
 
 - **Spoken feedback** – Windows voices and two optional offline Piper voices, Denis and Irina
 
@@ -42,13 +42,13 @@ Press **Ctrl+T** on the home screen and **Enter** to resume the selected course.
 
 | Key | Action |
 |---|---|
-| Alt+0 | Focus the course selector |
+| Alt+0 | Focus the course icons, then use the arrow keys |
 | F1 / F6 | Read the full computer science task or its theory |
 | Alt+1 / Alt+2 | Focus sections or exercises on the map |
 | Arrows / Enter | Select and open a section or exercise |
 | Ctrl+Enter | Check the answer or advance |
 | Esc | Step back from lesson to exercises, sections, then home |
-| F11 | Expand or restore the course window |
+| Ctrl+F1 | Search keyboard shortcuts and voice commands |
 | Ctrl+E | Open the editor from the home screen |
 | F7 / Alt+F7 | Step forward or back through code |
 | Ctrl+Shift+S / Ctrl+Shift+M | Stop speech or toggle built-in narration |

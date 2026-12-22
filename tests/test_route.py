@@ -64,10 +64,10 @@ class MapTests(unittest.TestCase):
             self.key(Qt.Key.Key_Down)
         self.key(Qt.Key.Key_Escape)
         self.assertTrue(self.r.nodes[0].hasFocus())
+        before = self.d.geometry()
         self.key(Qt.Key.Key_F11)
-        self.assertTrue(self.d.expanded)
-        self.key(Qt.Key.Key_F11)
-        self.assertFalse(self.d.expanded)
+        self.assertEqual(self.d.geometry(), before)
+        self.assertFalse(self.d.mask().contains(self.d.rect().topLeft()))
 
     def test_complete_and_continue(self):
         self.r.nodes[0].click()
@@ -118,3 +118,45 @@ class MapTests(unittest.TestCase):
         QTest.qWait(40)
         self.assertTrue(stop.hasFocus())
         self.assertFalse(stop.visibleRegion().isEmpty())
+
+    def test_course_icons_and_shortcuts(self):
+        from nesty.ui.shortcuts import Shortcuts
+        for button in self.r.courses.buttons():
+            self.assertTrue(button.isVisible())
+            self.assertFalse(button.icon().isNull())
+            self.assertTrue(button.accessibleName())
+        self.key(Qt.Key.Key_0, Qt.KeyboardModifier.AltModifier)
+        self.key(Qt.Key.Key_Right)
+        self.assertTrue(self.r.phone)
+        self.key(Qt.Key.Key_Left)
+        self.assertFalse(self.r.phone)
+        self.key(Qt.Key.Key_Return)
+        self.assertTrue(self.r.nodes[self.r.index].hasFocus())
+        h = Shortcuts(self.d, self.w)
+        self.addCleanup(h.reject)
+        h.show()
+        h.search.setText("ctrl + alt + d")
+        self.assertEqual(h.items.currentItem().text(1), "Дублировать строку")
+        h.search.setText("сервер")
+        self.assertEqual(h.items.topLevelItem(0).text(0), "СЕРВЕР НА ТЕЛЕФОНЕ")
+        h.search.setText("F11")
+        self.assertEqual(h.items.topLevelItem(0).text(0), "Ничего не найдено")
+
+    def test_small_windows(self):
+        from nesty.academy.academy import Academy
+        from nesty.academy.mission import Mission
+        self.w.show()
+        for dialog in (self.w, self.d, Academy(self.w), Mission(self.w)):
+            if dialog not in (self.w, self.d):
+                self.addCleanup(dialog.reject)
+            dialog.show()
+            self.app.processEvents()
+            self.assertFalse(dialog.windowFlags() & Qt.WindowType.WindowMaximizeButtonHint)
+            if dialog is not self.w:
+                self.assertFalse(dialog.mask().contains(dialog.rect().topLeft()))
+                self.assertTrue(dialog.mask().contains(dialog.rect().center()))
+            for request in (dialog.showMaximized, dialog.showFullScreen):
+                request()
+                self.app.processEvents()
+                self.assertFalse(dialog.isFullScreen() or dialog.isMaximized())
+                self.assertNotEqual(dialog.size(), dialog.screen().availableGeometry().size())
