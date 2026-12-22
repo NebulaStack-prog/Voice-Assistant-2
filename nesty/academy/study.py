@@ -85,7 +85,7 @@ class Study(QDialog):
             control.setAccessibleName(name)
             control.setToolTip(name)
             control.setStyleSheet("padding:0;font-size:19px")
-            control.setAutoDefault(False)
+            control.setAutoDefault(True)
             control.clicked.connect(fn)
             tools.addWidget(control)
         top.addLayout(tools)
@@ -105,7 +105,7 @@ class Study(QDialog):
         layout.setSpacing(7)
         self.route = None
         self.map_button = QPushButton("Карта   ·   Ctrl+T")
-        self.map_button.setAutoDefault(False)
+        self.map_button.setAutoDefault(True)
         self.map_button.clicked.connect(self.show_map)
         if not self.custom:
             top.insertWidget(1, self.map_button)
@@ -148,7 +148,7 @@ class Study(QDialog):
             ("Экзамен", "Ctrl+K", self.exam_mode), ("Назад", "Esc", self.reject)]:
             caption = {"Ctrl+Return": "Ctrl+Enter", "Ctrl+Right": "Ctrl+→"}.get(key, key)
             b = QPushButton(f"{label} · {caption}")
-            b.setAutoDefault(False)
+            b.setAutoDefault(True)
             b.setAccessibleName(b.text())
             b.setMinimumWidth(32)
             b.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
@@ -189,6 +189,7 @@ class Study(QDialog):
             for item in self.collection:
                 if owner.preferences.contains("answers/"+item.key):
                     self.drafts[item.key] = owner.preferences.value("answers/"+item.key, "", type=str)
+        self.last_instruction = None
         self.jump(task)
         self.rearrange()
         if mode == "report":
@@ -198,7 +199,7 @@ class Study(QDialog):
         if self.route and self.lesson.isVisible() and not self.exam and not self.worker:
             self.show_map()
             return
-        if self.route and self.route.isVisible() and self.route.block:
+        if self.route and self.route.isVisible() and self.route.block and not self.route.phone:
             self.route.show_blocks()
             return
         super().reject()
@@ -363,15 +364,16 @@ class Study(QDialog):
         if task.source and not program:
             text += "\n\n" + task.source
         self.prompt.setPlainText(text)
-        self.entry.setAccessibleDescription(text)
+        self.entry.setAccessibleDescription(task.question if task.kind not in ("predict", "type") else task.source)
         self.feedback.setAccessibleDescription("")
-        self.feedback.setPlainText("Введите ответ и нажмите Ctrl+Enter. Для подсказки нажмите F3." if not self.exam else "Ctrl+Enter – отправить ответ.")
+        self.feedback.setPlainText("Ctrl+Enter – проверить · F3 – подсказка · F6 – теория" if not self.exam else "Ctrl+Enter – отправить ответ.")
         self.actions[0].setText("Проверить · Ctrl+Enter")
         self.actions[0].setAccessibleName(self.actions[0].text())
+        self.actions[1].setEnabled(not self.exam)
         self.actions[3].setEnabled(task.kind in ("short", "predict"))
         self.actions[5].setEnabled(bool(task.source) and task.kind != "type" and not self.exam)
         self.entry.setFocus()
-        QTimer.singleShot(0, self.announce)
+        QTimer.singleShot(0, self, lambda: self.announce() if self.task is task else None)
 
     def update_stats(self):
         done = sum(bool(r[4]) for r in self.progress.records.values())
@@ -381,13 +383,25 @@ class Study(QDialog):
 
     def announce(self):
         if self.lesson.isVisible() and self.owner.narrate.isChecked():
-            self.repeat()
+            task = self.task
+            if self.custom or self.exam:
+                self.repeat()
+                return
+            text = task.question
+            if task.kind in ("predict", "type") and self.last_instruction == task.question:
+                text = ""
+            self.last_instruction = task.question
+            if task.source and task.kind != "program":
+                text += "\n" + task.source
+            self.read_task(text)
 
     def repeat(self):
         if self.exam_finished:
             self.read_feedback()
             return
-        text = self.prompt.toPlainText()
+        self.read_task(self.prompt.toPlainText())
+
+    def read_task(self, text):
         if self.task.kind == "program":
             text += "\n" + narrate_source(self.entry.toPlainText())
         elif self.task.kind == "predict":
@@ -396,7 +410,7 @@ class Study(QDialog):
             text = text.rsplit("\n", 1)[0] + " ".join(
                 {" ": "пробел", ";": "точка с запятой", "(": "открыть скобку", ")": "закрыть скобку",
                  "=": "равно", "+": "плюс"}.get(c, c) + ". " for c in self.task.source)
-        self.owner.say(spoken_code(text) + ". Контрол Энтер для проверки. Контрол шифт эс остановить речь.")
+        self.owner.say(spoken_code(text.strip()))
 
     def read_feedback(self):
         self.owner.say(spoken_code(self.feedback.toPlainText()))
@@ -404,12 +418,15 @@ class Study(QDialog):
     def read_answer(self):
         self.owner.say(spoken_code(self.entry.toPlainText()) or "Поле ответа пусто")
 
-    def notify(self, message):
+    def notify(self, message, brief=None):
         self.feedback.setPlainText(message)
         self.feedback.setAccessibleDescription(message)
         self.feedback.setFocus()
         if self.owner.narrate.isChecked():
-            self.read_feedback()
+            if brief:
+                self.owner.say(brief)
+            else:
+                self.read_feedback()
 
     def check(self):
         if self.worker or self.exam_finished:
@@ -448,6 +465,8 @@ class Study(QDialog):
         if correct:
             self.passed = True
             self.entry.setReadOnly(True)
+            self.actions[1].setEnabled(False)
+            self.actions[3].setEnabled(False)
             self.drafts.pop(self.task.key, None)
             self.owner.preferences.remove("answers/"+self.task.key)
             self.owner.preferences.remove("assisted/"+self.task.key)
@@ -457,7 +476,7 @@ class Study(QDialog):
             self.actions[0].setText("Далее · Ctrl+Enter")
             self.actions[0].setAccessibleName(self.actions[0].text())
             self.notify("Верно! " + ("Получено 10 очков. " if first else "Повторение пройдено. ") +
-                        why + " " + explanation(self.task) + " Ctrl+Enter – дальше.")
+                        why + " " + explanation(self.task) + " Ctrl+Enter – дальше.", brief="Верно!")
         else:
             self.assisted.add(self.task.key)
             self.notify((why or "Пока не получилось.") + " F3 – подсказка. Alt+4 – исправить ответ.")

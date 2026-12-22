@@ -1,13 +1,11 @@
-"""Offline demo. Only a bounded arithmetic expression reaches the teaching interpreter."""
+"""Offline phone server lessons. No command execution or networking."""
 import re
 from typing import NamedTuple
 
-from PySide6.QtCore import QEvent, Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, QEvent
 from PySide6.QtGui import QShortcut
 from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QLineEdit, QProgressBar,
                                QPushButton, QScrollArea, QVBoxLayout, QWidget)
-
-from nesty.editor.engine import run
 
 
 class Stage(NamedTuple):
@@ -15,46 +13,85 @@ class Stage(NamedTuple):
     task: str
     console: str
     hint: str
-    # Empty feedback marks the correct action.
+    result: str
     choices: tuple = ()
+    pattern: str = ""
 
 
 STAGES = (
-    Stage("Подготовь сайт", "На старом Pixel есть папка site с главной страницей. "
-          "Терминал открыт в домашней папке. Перейди в папку сайта.",
-          "~/site/index.html     Привет с Pixel!\n~ $",
-          "Команда cd меняет текущую папку. После неё укажи имя папки.",
-          (("ls", "ls показывает список файлов. Текущая папка осталась прежней."),
-           ("cd site", ""),
-           ("cd index.html", "index.html – файл. Перейди в папку, где он лежит."))),
-    Stage("Вычисли порт", "Порт – номер, по которому браузер находит программу. "
-          "Порт 8000 занят. Запусти расчёт на Python для порта на 80 больше. "
-          "Введи выражение вместо пропуска.",
-          "port = ___\nprint(port)", "Сложи два числа знаком плюс. Введи 8000 + 80."),
-    Stage("Запусти сервер", "Python уже установлен. Открой сайт только на самом телефоне. "
-          "Адрес 127.0.0.1 означает «это устройство». Выбери команду с вычисленным портом.",
-          "~/site $   port = 8080\n$ python -m http.server …",
-          "Нужны порт 8080 и параметр --bind 127.0.0.1.",
-          (("8000 --bind 127.0.0.1", "Порт 8000 занят. Проверь результат расчёта."),
-           ("8080 --bind 0.0.0.0", "Так сервер слушал бы все сетевые интерфейсы. Ограничь его телефоном."),
-           ("8080 --bind 127.0.0.1", ""))),
-    Stage("Проверь совет ИИ", "Пример ответа ИИ «Сайт на порту 8000». "
-          "Сверь совет с журналом. Введи полный адрес сайта в браузере телефона.",
-          "Serving HTTP on 127.0.0.1 port 8080\nБраузер Pixel     http://127.0.0.1:8000",
-          "После http:// введи адрес из журнала, двоеточие и порт. Получится http://127.0.0.1:8080"),
-    Stage("Заверши сеанс", "Страница открылась. Код 200 означает, что запрос выполнен. "
-          "Вернись в терминал и выбери, как остановить сервер.",
-          "GET /   HTTP 200 OK\nПривет с Pixel!",
-          "В терминале Ctrl+C прерывает работающую программу.",
-          (("Закрыть вкладку", "Браузер закрыл страницу, но сервер продолжает работать."),
-           ("Ctrl+C в терминале", ""),
-           ("Обновить страницу", "Сервер получил ещё один запрос и снова ответил кодом 200."))),
+    Stage("Кто отдаёт страницу?",
+          "Цель курса – открыть на телефоне страницу с текстом «Привет!» без интернета. "
+          "В терминале Termux запустим программу, которая отдаёт файлы по запросу. "
+          "Браузер будет их запрашивать. Какая из этих программ играет роль сервера?",
+          "Браузер → запрос → программа в Termux\nБраузер ← страница ← программа в Termux",
+          "Сервер отвечает на запросы. Клиент отправляет их.",
+          "Обе программы могут работать на одном телефоне. Отдельная виртуальная машина не нужна.",
+          (("Браузер", "Браузер запрашивает страницу. Это клиент."),
+           ("Программа в Termux", ""),
+           ("Файл index.html", "Файл содержит текст. Отдаёт его программа."))),
+    Stage("Подготовь Python",
+          "Termux – приложение с командной строкой для Android. Печатай команды после знака $ без самого знака. "
+          "В Python есть готовый веб-сервер. Пакеты устанавливает команда pkg install. Что введёшь для установки Python?",
+          "$ python --version\npython: command not found",
+          "После pkg install через пробел укажи имя пакета python.",
+          "Теперь python --version показывает версию Python 3. На настоящем телефоне для установки нужен интернет.",
+          (("python --version", "Эта команда проверяет версию уже установленной программы."),
+           ("cd python", "cd открывает папку. Для установки нужен менеджер пакетов pkg."),
+           ("pkg install python", ""))),
+    Stage("Создай папку сайта",
+          "Сервер отдаёт файлы из текущей папки. Для сайта выделим отдельную папку site. "
+          "Команда mkdir создаёт папку, а cd переходит в неё. В каком порядке их выполнить?",
+          "~   домашняя папка\nПапки site пока нет",
+          "Сначала создай папку, затем войди в неё.",
+          "Команда pwd покажет текущую папку. Путь должен заканчиваться на /site.",
+          (("mkdir site  →  cd site", ""), ("cd site  →  mkdir site", "Сначала создай папку site. Войти в неё пока нельзя."),
+           ("Только mkdir site", "Папка создана, но ты всё ещё в домашней папке."))),
+    Stage("Напиши страницу",
+          "В папке site создай главную страницу. Команда echo выводит текст, а знак > записывает его в файл. "
+          "Команда ниже уже выполнена. Введи cat и имя файла, чтобы проверить результат.",
+          "~/site $ echo 'Привет!' > index.html",
+          "Введи cat, пробел и имя файла index.html.",
+          "cat index.html вывела «Привет!». Сервер отдаст index.html при открытии корня сайта. "
+          "Знак > перезаписывает файл, поэтому работай в новой папке.",
+          pattern=r"cat\s+(?:\./)?index\.html"),
+    Stage("Запусти сервер",
+          "В папке site запускаем модуль Python http.server. Порт 8080 – номер, по которому браузер найдёт сервер. "
+          "Адрес 127.0.0.1 означает «это устройство». Выбери окончание команды для доступа только с телефона на порту 8080.",
+          "~/site $ python -m http.server …",
+          "Сначала порт, затем --bind и адрес этого устройства.",
+          "Полная команда показана выше. Пока она работает, оставь Termux открытым и переключись в браузер телефона.",
+          (("8000 --bind 127.0.0.1", "Адрес верный, но браузер будет искать сервер на порту 8080."),
+           ("8080 --bind 127.0.0.1", ""),
+           ("8080 --bind 0.0.0.0", "Так сервер слушал бы все интерфейсы. Ограничь доступ самим телефоном."))),
+    Stage("Открой сайт",
+          "В браузере того же телефона введи адрес. Начни с http://, добавь адрес из журнала, двоеточие и порт. "
+          "Сервер должен вернуть страницу «Привет!».",
+          "Serving HTTP on 127.0.0.1 port 8080",
+          "Введи http://127.0.0.1:8080 без пробелов.",
+          "Браузер запросил главную страницу. Код 200 означает, что сервер успешно ответил.",
+          pattern=r"(?i:http://(?:127\.0\.0\.1|localhost)):8080(?:/(?:index\.html)?)?"),
+    Stage("Исправь ошибку",
+          "После перезапуска порт изменился. В примере ИИ посоветовал старый адрес. "
+          "Проверь его по журналу. Какой адрес теперь нужно ввести в браузере телефона?",
+          "Журнал: Serving HTTP on 127.0.0.1 port 9000\nСовет ИИ: http://127.0.0.1:8080",
+          "Измени только номер после двоеточия на 9000.",
+          "При смене порта меняется и адрес страницы. Сверяй совет с тем, что сообщает программа.",
+          pattern=r"(?i:http://(?:127\.0\.0\.1|localhost)):9000(?:/(?:index\.html)?)?"),
+    Stage("Останови сервер",
+          "Вернись в Termux. Пока сервер обслуживает запросы, приглашение $ не видно. "
+          "Чтобы завершить процесс, отправь сигнал прерывания. Как это сделать?",
+          "GET / HTTP/1.1   200 OK\nСервер работает",
+          "Нажми Ctrl+C. В Termux можно использовать клавишу CTRL на дополнительной панели и букву C.",
+          "Появилось приглашение $. Сервер остановлен, файл остался. Для повторного запуска в папке site "
+          "повтори команду python из памятки и открой адрес в браузере телефона.",
+          (("Закрыть вкладку", "Вкладка закрылась, но сервер в Termux работает."),
+           ("Ctrl+C в Termux", ""), ("Обновить страницу", "Это отправит ещё один запрос."))),
 )
-RESULT = Stage("Сайт ответил!", "Ты подготовил папку, вычислил порт на Python, запустил сервер, "
-               "проверил совет ИИ по журналу и остановил процесс. Теперь попробуй написать "
-               "свою программу в курсе Nesty.",
-               "Pixel   →   127.0.0.1:8080   →   HTTP 200 OK\nСервер остановлен · Порт 8080 свободен", "")
-KEY = "course/pixel-demo-v1"
+KEY = "course/phone-server/"
+
+
+def completed(prefs, i):
+    return prefs.value(KEY + str(i), False, type=bool)
 
 
 def check(index, answer):
@@ -62,32 +99,24 @@ def check(index, answer):
     if stage.choices:
         return stage.choices[answer][1]
     value = answer.strip()
-    if index == 1:
-        if not re.fullmatch(r"[0-9]{1,6} *[+*-] *[0-9]{1,6}", value):
-            return "Введи два целых числа и знак действия между ними, например 10 + 5."
-        try:
-            result = run(f"port = {value}\nprint(port)", python=True)
-        except ValueError:
-            return "Проверь запись чисел. Убери лишние нули в начале."
-        return "" if result == "8080" else f"Python вывел {result}. Нужно на 80 больше 8000."
-    if re.fullmatch(r"http://(127\.0\.0\.1|localhost):8080(/(index\.html)?)?", value, re.I):
+    if re.fullmatch(stage.pattern, value):
         return ""
-    if ":8000" in value:
-        return "На порту 8000 работает другая программа. Прочитай последнюю строку запуска."
-    return "Проверь протокол http, адрес устройства и номер порта. Открой корень сайта."
+    if index == 3:
+        return "Нужно прочитать файл. Введи cat и имя файла через пробел."
+    if not value.lower().startswith("http://"):
+        return "Начни с http://. Сервер использует обычный HTTP."
+    if value.split(":")[-1].split("/")[0] != ("8080" if index == 5 else "9000"):
+        return "Проверь номер после двоеточия. Он должен совпадать с числом после port."
+    return "Проверь адрес 127.0.0.1 и открой корень сайта без других путей."
 
 
 class Mission(QDialog):
-    def __init__(self, owner):
+    def __init__(self, owner, index=0):
         super().__init__(owner)
         self.owner = owner
-        self.course_requested = False
-        self.setWindowTitle("Nesty · Сервер на Pixel")
-        self.resize(650, 596)
-        try:
-            self.index = max(0, min(len(STAGES), int(owner.preferences.value(KEY, 0))))
-        except (ValueError, TypeError):
-            self.index = 0
+        self.index = index
+        self.setWindowTitle("Nesty · Сервер на телефоне")
+        self.resize(680, 630)
         self.pending = False
         dark = owner.theme == "dark"
         bg = "#101c30" if dark else owner.bg
@@ -139,6 +168,7 @@ class Mission(QDialog):
         self.title = label("headline")
         self.task = label("task")
         self.console = label("terminal")
+        self.console.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.entry = QLineEdit()
         self.entry.setMaxLength(80)
         self.entry.installEventFilter(self)
@@ -152,8 +182,6 @@ class Mission(QDialog):
             self.buttons.append(button)
         self.feedback = label("accent")
         self.feedback.setAccessibleDescription("Подсказка или результат проверки")
-        self.track = label("terminal")
-        self.track.setAlignment(Qt.AlignmentFlag.AlignCenter)
         box.addStretch()
         self.next = QPushButton()
         self.next.setObjectName("go")
@@ -164,7 +192,7 @@ class Mission(QDialog):
         box.addLayout(row)
         self.tools = []
         for name, fn in (("Озвучить · F1", self.repeat), ("Подсказка · F3", self.hint),
-                         ("Выйти · Esc", self.reject)):
+                         ("К карте · Esc", self.reject)):
             b = QPushButton(name)
             b.setAutoDefault(False)
             b.clicked.connect(fn)
@@ -174,107 +202,106 @@ class Mission(QDialog):
             QShortcut(key, self, activated=fn)
         for control in [*self.buttons, self.next, *self.tools]:
             control.installEventFilter(self)
+        QShortcut("Ctrl+T", self, activated=self.reject)
         self.render()
 
     def render(self):
         self.pending = False
-        self.tools[1].setEnabled(True)
-        done = self.index == len(STAGES)
-        self.stage = RESULT if done else STAGES[self.index]
-        self.banner.setText(f"NESTY   /   СЕРВЕР НА PIXEL     ·     СИМУЛЯЦИЯ     {min(self.index+1, 5)} / 5")
+        self.stage = STAGES[self.index]
+        self.banner.setText(f"СЕРВЕР НА ТЕЛЕФОНЕ   ·   СИМУЛЯЦИЯ   {self.index+1} / {len(STAGES)}")
         self.bar.setValue(self.index)
         self.title.setText(self.stage.title)
         self.task.setText(self.stage.task)
         self.console.setText(self.stage.console)
-        self.feedback.setText("Работаем офлайн. Команды не меняют устройство." if not self.index else "")
-        self.track.show()
-        self.track.setText(("Pixel   →   ~/site   →   index.html",
-                            "Папка ~/site открыта    ·    8000 занят",
-                            "Python    →    8080    ·    Сервер выключен",
-                            "Pixel    ·    Сервер работает    ·    Порт 8080",
-                            "Браузер    →    GET /    →    200 OK",
-                            "Миссия пройдена    ·    5 из 5")[self.index])
+        self.feedback.setText("Команды учебные. На устройстве ничего не запускается." if not self.index else "")
         self.entry.clear()
-        self.entry.setVisible(not done and not self.stage.choices)
-        self.entry.setAccessibleName("Выражение Python" if self.index == 1 else "Адрес сайта")
-        self.entry.setPlaceholderText("Выражение Python" if self.index == 1 else "http://…")
+        self.entry.setVisible(not self.stage.choices)
+        label = "Команда для чтения файла" if self.index == 3 else "Адрес сайта"
+        self.entry.setAccessibleName(label)
+        self.entry.setPlaceholderText(label)
         for i, button in enumerate(self.buttons):
-            show = i < len(self.stage.choices)
-            button.setVisible(show)
-            if show:
+            button.setVisible(bool(self.stage.choices))
+            if self.stage.choices:
                 button.setText(self.stage.choices[i][0])
         self.next.setVisible(not self.stage.choices)
-        self.next.setText("Открыть курс" if done else "Проверить")
-        self.tools[1].setText("Пройти заново · F3" if done else "Подсказка · F3")
-        focus = self.next if done else self.buttons[0] if self.stage.choices else self.entry
+        self.next.setText("Проверить")
+        self.tools[1].setEnabled(True)
+        focus = self.buttons[0] if self.stage.choices else self.entry
+        focus.setAccessibleDescription(self.stage.task + " " + self.stage.console)
         focus.setFocus()
-        self.scroll.ensureWidgetVisible(focus)
-        QTimer.singleShot(0, self, self.repeat)
+        self.scroll.verticalScrollBar().setValue(0)
+        if self.owner.narrate.isChecked():
+            QTimer.singleShot(0, self, self.repeat)
 
     def repeat(self):
-        if self.isVisible():
-            if self.pending:
-                self.owner.say(self.feedback.text())
-                return
+        if not self.isVisible():
+            return
+        if self.pending:
+            self.owner.say(self.feedback.text() + ". " + self.console.text())
+        else:
             options = ". ".join(text for text, _ in self.stage.choices)
-            self.owner.say(". ".join((self.banner.text(), self.title.text(), self.task.text(),
-                                     self.console.text(), options, self.feedback.text(),
-                                     "Tab для выбора. Enter для подтверждения. F3 – " +
-                                     ("повторить" if self.stage == RESULT else "подсказка"))))
+            self.owner.say(f"{self.stage.task} {self.stage.console}. {options} {self.feedback.text()}")
 
     def message(self, text):
         self.feedback.setText(text)
-        self.owner.say(text)
+        if self.owner.narrate.isChecked():
+            self.owner.say(text)
         QTimer.singleShot(0, self, lambda: self.scroll.ensureWidgetVisible(self.feedback))
 
     def hint(self):
-        if self.stage == RESULT:
-            self.index = 0
-            self.owner.preferences.setValue(KEY, 0)
-            self.render()
-        elif not self.pending:
+        if not self.pending:
             self.message(self.stage.hint)
 
     def submit(self, n=None):
-        if self.pending or self.stage == RESULT:
+        if self.pending:
             return
-        answer = n if self.stage.choices else self.entry.text()
-        error = check(self.index, answer)
+        error = check(self.index, n if self.stage.choices else self.entry.text())
         if error:
             self.message(error)
+            self.entry.selectAll()
             return
-        self.index += 1
-        self.owner.preferences.setValue(KEY, self.index)
-        if self.index == len(STAGES):
-            self.render()
-            return
+        self.owner.preferences.setValue(KEY + str(self.index), True)
         self.pending = True
-        self.track.hide()
-        self.bar.setValue(self.index)
+        self.bar.setValue(self.index+1)
         self.entry.hide()
         for b in self.buttons:
             b.hide()
-        self.next.setText("Дальше")
+        self.tools[1].setEnabled(False)
+        self.next.setText("К карте" if self.index+1 == len(STAGES) else "Дальше")
         self.next.show()
         self.next.setFocus()
-        self.tools[1].setEnabled(False)
-        self.message(("Папка открыта. Теперь сервер сможет найти index.html.",
-                      "Python вывел 8080. Используй этот порт при запуске.",
-                      "Сервер слушает 127.0.0.1 на порту 8080.",
-                      "HTTP 200 OK. Браузер получил страницу «Привет с Pixel!»")[self.index-1]
-                     + " Нажми Enter для продолжения.")
+        self.console.setText((
+            "Termux   →   Python   →   браузер телефона",
+            "$ pkg install python\n$ python --version\nPython 3",
+            "$ mkdir site\n$ cd site\n~/site $",
+            "$ echo 'Привет!' > index.html\n$ cat index.html\nПривет!",
+            "$ python -m http.server 8080 --bind 127.0.0.1\nServing HTTP on 127.0.0.1 port 8080",
+            "HTTP 200 OK\nПривет!",
+            "http://127.0.0.1:9000   →   200 OK",
+            "Памятка · с нуля в Termux на Android\n"
+            "pkg install python\nmkdir site\ncd site\necho 'Привет!' > index.html\ncat index.html\n"
+            "python -m http.server 8080 --bind 127.0.0.1\n"
+            "В браузере телефона: http://127.0.0.1:8080\nВ Termux: Ctrl+C",
+        )[self.index])
+        if self.index == len(STAGES)-1:
+            self.title.setText("Памятка по запуску")
+            self.task.setText("Используй новую папку. Знак > заменяет содержимое файла. "
+                              "Открывай адрес на том же телефоне. F1 читает памятку.")
+        self.next.setAccessibleDescription(self.stage.result)
+        self.message(self.stage.result)
 
     def advance(self):
-        if self.pending:
-            self.render()
-        elif self.stage == RESULT:
-            self.course_requested = True
+        if not self.pending:
+            self.submit()
+        elif self.index+1 == len(STAGES):
             self.accept()
         else:
-            self.submit()
+            self.index += 1
+            self.next.setAccessibleDescription("")
+            self.render()
 
     def eventFilter(self, obj, event):
-        if (event.type() == QEvent.Type.FocusIn and
+        if (event.type() == QEvent.Type.FocusIn and self.owner.narrate.isChecked() and
                 event.reason() in (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason)):
             self.owner.say(obj.accessibleName() or obj.text())
         if (obj is self.entry and event.type() == QEvent.Type.KeyPress
@@ -284,7 +311,8 @@ class Mission(QDialog):
         return super().eventFilter(obj, event)
 
     def keyPressEvent(self, event):
-        if self.index == 4 and not self.pending and event.key() == Qt.Key.Key_C and event.modifiers() == Qt.KeyboardModifier.ControlModifier:
+        if (self.index == len(STAGES)-1 and not self.pending and event.key() == Qt.Key.Key_C
+                and event.modifiers() == Qt.KeyboardModifier.ControlModifier):
             self.submit(1)
             return
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
