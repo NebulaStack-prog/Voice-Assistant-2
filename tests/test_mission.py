@@ -76,7 +76,7 @@ class MissionTests(unittest.TestCase):
         self.app.processEvents()
         r = d.route
         QTest.keyClick(r.resume, K.Key_0, Qt.KeyboardModifier.AltModifier)
-        self.assertTrue(r.courses.hasFocus())
+        self.assertTrue(r.courses.checkedButton().hasFocus())
         self.key(K.Key_Down)
         self.assertEqual(len(r.nodes), len(STAGES))
         def solve():
@@ -87,9 +87,9 @@ class MissionTests(unittest.TestCase):
         r.nodes[0].click()
         self.assertEqual(r.index, 1)
         self.assertTrue(r.nodes[0].done)
-        r.courses.setCurrentIndex(0)
+        r.courses.button(0).click()
         self.assertEqual(len(r.nodes), 20)
-        r.courses.setCurrentIndex(1)
+        r.courses.button(1).click()
         self.assertEqual(r.index, 1)
         self.assertEqual(d.bar.value(), 1)
 

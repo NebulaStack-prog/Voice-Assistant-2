@@ -161,8 +161,15 @@ class PlatformTests(unittest.TestCase):
         d.entry.setPlainText(task.solution)
         d.check()
         self.assertTrue(d.passed)
+        previous = self.w.editor.toPlainText()
         d.studio()
-        self.assertTrue(self.w.python_mode)
+        self.assertFalse(d.actions[5].isEnabled())
+        self.assertEqual(self.w.editor.toPlainText(), previous)
+        task = BY_KEY["NLang-double"]
+        d.jump(task)
+        d.entry.setPlainText(task.solution)
+        d.studio()
+        self.assertEqual(self.w.editor.accessibleName(), "Редактор NLang")
         self.assertTrue(self.w.editor.document().isModified())
         self.w.execute()
         self.assertEqual(self.w.output.toPlainText(), "6")
@@ -211,16 +218,29 @@ class PlatformTests(unittest.TestCase):
         self.w.editor.insertPlainText("x")
         self.assertIsNone(self.w.debugger)
 
+    def test_legacy_tabs_are_restored_as_text(self):
+        self.w.recovery.setChecked(True)
+        self.w.preferences.setValue("draft/source", "print(9)")
+        self.w.preferences.setValue("draft/copies", '[[true,"print(9)"],[false,"print 7"]]')
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            self.w.restore_draft()
+        self.assertEqual([p.document.toPlainText() for p in self.w.pages], ["print(9)", "print 7"])
+        self.assertTrue(all(p.document.isModified() for p in self.w.pages))
+        for p in self.w.pages:
+            p.document.setModified(False)
+        self.assertNotIn("Python", self.w.windowTitle())
+        self.assertFalse(any("Python" in a.text() for a in self.w.file_button.menu().actions()))
+
     def test_draft_recovery(self):
         self.w.recovery.setChecked(True)
-        self.w.new_python()
+        self.w.load_program(None, "print 1")
         self.w.editor.insertPlainText("#")
         self.w.save_draft()
         source = self.w.editor.toPlainText()
         self.w.editor.document().setModified(False)
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
             self.w.restore_draft()
-        self.assertTrue(self.w.python_mode)
+        self.assertEqual(self.w.editor.accessibleName(), "Редактор NLang")
         self.assertIsNone(self.w.path)
         self.assertEqual(self.w.editor.toPlainText(), source)
         self.assertTrue(self.w.editor.document().isModified())
@@ -252,27 +272,27 @@ class PlatformTests(unittest.TestCase):
 
     def test_full_keyboard_path(self):
         d = self.dialog()
-        d.jump(BY_KEY["Python-math-0"])
+        d.jump(BY_KEY["NLang-math-0"])
         d.entry.setPlainText("8")
         QTest.keyClick(d.entry, Qt.Key.Key_Return)
         self.assertTrue(d.passed)
         QTest.keyClick(d.feedback, Qt.Key.Key_E, Qt.KeyboardModifier.ControlModifier)
-        self.assertTrue(self.w.python_mode)
+        self.assertEqual(self.w.editor.accessibleName(), "Редактор NLang")
         self.w.activateWindow()
         self.app.processEvents()
         with patch.object(self.w, "say") as say:
             QTest.keyClick(self.w.editor, Qt.Key.Key_L, Qt.KeyboardModifier.ControlModifier)
-            self.assertIn("открыть скобку", say.call_args.args[0])
+            self.assertIn("x увеличить на 2", say.call_args.args[0])
         for _ in range(3):
             QTest.keyClick(self.w.editor, Qt.Key.Key_F7)
         self.assertIn("Вывод: 8", self.w.output.toPlainText())
         QTest.keyClick(self.w.editor, Qt.Key.Key_F7, Qt.KeyboardModifier.AltModifier)
         self.assertIn("было 6, стало 8", self.w.output.toPlainText())
-        path = self.store.fileName()+".py"
+        path = self.store.fileName()+".nlang"
         with patch("nesty.window.QFileDialog.getSaveFileName", return_value=(path, "")):
             QTest.keyClick(self.w.editor, Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier)
         with open(path, encoding="utf-8") as file:
-            self.assertEqual(run(file.read(), True), "8")
+            self.assertEqual(run(file.read(), False), "8")
 
     def test_code_narration(self):
         from nesty.editor.studio import narrate_source

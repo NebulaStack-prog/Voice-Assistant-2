@@ -1,8 +1,9 @@
 """Accessible, non-destructive course workspace with local practice and self-check."""
 import random
 from PySide6.QtCore import QEvent, Qt, QTimer, QRectF
+from nesty.ui.access import RoundedDialog
 from PySide6.QtGui import QPainter, QColor, QPen, QRadialGradient, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QGridLayout, QHBoxLayout,
+from PySide6.QtWidgets import (QApplication, QComboBox, QGridLayout, QHBoxLayout,
                                QLabel, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
                                QSizePolicy, QVBoxLayout, QWidget, QStackedWidget)
 from nesty.academy.route import Route
@@ -22,13 +23,12 @@ class Answer(QPlainTextEdit):
             super().keyPressEvent(event)
 
 
-class Study(QDialog):
+class Study(RoundedDialog):
     def __init__(self, owner, mode="continue"):
         super().__init__(owner)
         self.owner = owner
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.expanded = False
         self.setWindowIcon(owner.windowIcon())
         self.collection = mode if isinstance(mode, list) else []
         if self.collection:
@@ -77,19 +77,13 @@ class Study(QDialog):
         self.points = QLabel()
         self.points.setWordWrap(True)
         top.addWidget(self.points)
-        tools = QHBoxLayout()
-        for icon, name, fn in [("□", "Изменить размер окна, F11", self.expand),
-                               ("×", "Закрыть курс", self.accept)]:
-            control = QPushButton(icon)
-            control.setFixedSize(round(33*owner.factor),round(33*owner.factor))
-            control.setAccessibleName(name)
-            control.setToolTip(name)
-            control.setStyleSheet("padding:0;font-size:19px")
-            control.setAutoDefault(True)
-            control.clicked.connect(fn)
-            tools.addWidget(control)
-        top.addLayout(tools)
-        QShortcut("F11",self,activated=self.expand)
+        close = QPushButton("×")
+        close.setFixedSize(round(33*owner.factor), round(33*owner.factor))
+        close.setAccessibleName("Закрыть курс")
+        close.setStyleSheet("padding:0;font-size:19px")
+        close.setAutoDefault(False)
+        close.clicked.connect(self.accept)
+        top.addWidget(close)
         layout.addLayout(top)
         self.bar = QProgressBar()
         self.bar.setAccessibleName("Выполнено заданий")
@@ -104,7 +98,7 @@ class Study(QDialog):
         layout.setContentsMargins(0, 5, 0, 0)
         layout.setSpacing(7)
         self.route = None
-        self.map_button = QPushButton("Карта   ·   Ctrl+T")
+        self.map_button = QPushButton("Карта")
         self.map_button.setAutoDefault(True)
         self.map_button.clicked.connect(self.show_map)
         if not self.custom:
@@ -143,13 +137,13 @@ class Study(QDialog):
         for label, key, fn in [
             ("Проверить", "Ctrl+Return", self.check), ("Подсказка", "F3", self.hint),
             ("Читать", "F1", self.repeat), ("Ответ голосом", "F8", self.listen),
-            ("Далее", "Ctrl+Right", self.advance), ("В редактор", "Ctrl+E", self.studio),
+            ("Пропустить", "Ctrl+Right", self.advance), ("В редактор", "Ctrl+E", self.studio),
             ("Прогресс", "Ctrl+P", self.report), ("Повторение", "Ctrl+J", self.practice),
             ("Экзамен", "Ctrl+K", self.exam_mode), ("Назад", "Esc", self.reject)]:
             caption = {"Ctrl+Return": "Ctrl+Enter", "Ctrl+Right": "Ctrl+→"}.get(key, key)
-            b = QPushButton(f"{label} · {caption}")
+            b = QPushButton(label, self.lesson)
             b.setAutoDefault(True)
-            b.setAccessibleName(b.text())
+            b.setAccessibleName(f"{label}, {caption}")
             b.setMinimumWidth(32)
             b.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
             if not self.actions:
@@ -204,12 +198,6 @@ class Study(QDialog):
             return
         super().reject()
 
-    def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton and self.windowHandle():
-            self.windowHandle().startSystemMove()
-        else:
-            super().mousePressEvent(event)
-
     def paintEvent(self, event):
         with QPainter(self) as p:
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -224,19 +212,12 @@ class Study(QDialog):
             p.setPen(QPen(QColor("#34455c"), 1))
             p.drawRoundedRect(QRectF(0.5, 0.5, self.width() - 1, self.height() - 1), r, r)
 
-    def expand(self):
-        self.expanded = not self.expanded
-        self.fit()
-
     def fit(self):
         area = self.screen().availableGeometry()
         center = self.geometry().center() if self.isVisible() else self.owner.geometry().center()
-        if self.expanded:
-            self.setGeometry(area)
-            return
         if self.pages.currentWidget() == self.route:
             side = max(460, self.owner.width())
-            self.resize(min(side, area.width() - 20), min(side, area.height() - 48))
+            self.resize(min(side, area.width() - 20), min(max(side, 610), area.height() - 48))
         else:
             self.resize(min(980, area.width() - 20), min(760, area.height() - 48))
         self.move(
@@ -281,11 +262,13 @@ class Study(QDialog):
         columns = max(1, min(5, int((self.width()-40) // (215*self.owner.factor))))
         for idx in range(5):
             self.grid.setColumnMinimumWidth(idx, round(192*self.owner.factor) if idx < columns else 0)
-        if columns != getattr(self, "columns", 0):
+        visible = [b for b in self.actions if not b.isHidden()]
+        if columns != getattr(self, "columns", 0) or visible != getattr(self, "visible_actions", []):
+            self.visible_actions = visible
             self.columns = columns
-            for i, b in enumerate(self.actions):
-                b.setToolTip(b.accessibleName())
+            for b in self.actions:
                 self.grid.removeWidget(b)
+            for i, b in enumerate(visible):
                 self.grid.addWidget(b, i // columns, i % columns)
 
     def scale(self, delta):
@@ -356,7 +339,7 @@ class Study(QDialog):
         self.entry.setPlainText(self.drafts.get(task.key, task.source if program else ""))
         self.entry.document().setModified(False)
         self.entry.setAccessibleName("Исправьте код, Ctrl+Enter проверить" if program else "Ответ, Enter проверить")
-        self.entry.setPlaceholderText("Ваш ответ · Enter для проверки" if not program else "Введите программу")
+        self.entry.setPlaceholderText("Ваш ответ" if not program else "Введите программу")
         instruction = "Переменная x уже задана. Исправьте код." if program else ""
         if self.exam and task.kind == "short":
             instruction = "Короткий ответ. Для логических операций 1 означает истину, 0 – ложь."
@@ -366,12 +349,17 @@ class Study(QDialog):
         self.prompt.setPlainText(text)
         self.entry.setAccessibleDescription(task.question if task.kind not in ("predict", "type") else task.source)
         self.feedback.setAccessibleDescription("")
-        self.feedback.setPlainText("Ctrl+Enter – проверить · F3 – подсказка · F6 – теория" if not self.exam else "Ctrl+Enter – отправить ответ.")
-        self.actions[0].setText("Проверить · Ctrl+Enter")
-        self.actions[0].setAccessibleName(self.actions[0].text())
+        self.feedback.clear()
+        if not self.custom:
+            self.actions[4].setVisible(not self.exam)
+        self.actions[0].setText("Проверить")
+        self.actions[0].setAccessibleName("Проверить, Ctrl+Enter")
         self.actions[1].setEnabled(not self.exam)
         self.actions[3].setEnabled(task.kind in ("short", "predict"))
-        self.actions[5].setEnabled(bool(task.source) and task.kind != "type" and not self.exam)
+        can_edit = bool(task.source) and not task.python and task.kind != "type" and not self.exam
+        self.actions[5].setEnabled(can_edit)
+        self.actions[5].setVisible(can_edit)
+        self.rearrange()
         self.entry.setFocus()
         QTimer.singleShot(0, self, lambda: self.announce() if self.task is task else None)
 
@@ -436,14 +424,14 @@ class Study(QDialog):
             return
         text = self.entry.toPlainText()
         if not text.strip():
-            self.notify("Пустой ответ. Alt+4 возвращает к полю ввода.")
+            self.notify("Введите ответ.")
             return
         if self.task.kind in ("program", "type"):
             correct, why = self.task.assess(text)
         else:
             verdict = judge(text, self.task.solution, self.task.hint, self.task.key)
             if verdict.clarify:
-                self.notify(verdict.message + " Alt+4 – к ответу.")
+                self.notify(verdict.message)
                 return
             correct, why = verdict.correct, verdict.message
         if self.exam:
@@ -457,7 +445,7 @@ class Study(QDialog):
         if self.custom:
             from nesty.academy.courses import note
             note(self.owner.preferences, self.task, correct, why)
-            self.notify(("Верно! " if correct else "") + why + " Alt+4 – к решению.")
+            self.notify(("Верно! " if correct else "") + why)
             return
         first = not self.progress.state(self.task)[4]
         self.progress.record(self.task, correct, self.task.key in self.assisted)
@@ -473,13 +461,15 @@ class Study(QDialog):
             self.assisted.discard(self.task.key)
             self.tasks.setItemText(self.tasks.currentIndex(), f"{self.tasks.currentIndex()+1}. {self.task.topic} · выполнено")
             self.owner.preferences.sync()
-            self.actions[0].setText("Далее · Ctrl+Enter")
-            self.actions[0].setAccessibleName(self.actions[0].text())
+            self.actions[4].hide()
+            self.rearrange()
+            self.actions[0].setText("Далее")
+            self.actions[0].setAccessibleName(self.actions[0].text() + ", Ctrl+Enter")
             self.notify("Верно! " + ("Получено 10 очков. " if first else "Повторение пройдено. ") +
-                        why + " " + explanation(self.task) + " Ctrl+Enter – дальше.", brief="Верно!")
+                        why + " " + explanation(self.task), brief="Верно!")
         else:
             self.assisted.add(self.task.key)
-            self.notify((why or "Пока не получилось.") + " F3 – подсказка. Alt+4 – исправить ответ.")
+            self.notify(why or "Попробуйте ещё раз.")
             if self.entry.single:
                 self.entry.selectAll()
 
@@ -546,7 +536,7 @@ class Study(QDialog):
             self.jump(self.exam[0])
         for w in [self.units, self.tasks, *(self.actions[i] for i in (1, 4, 6, 7))]:
             w.setEnabled(not self.exam)
-        self.actions[8].setText("К курсу · Ctrl+K" if self.exam else "Экзамен · Ctrl+K")
+        self.actions[8].setText("К курсу" if self.exam else "Экзамен")
         self.actions[8].setAccessibleName(self.actions[8].text())
         self.map_button.setEnabled(not self.exam)
         self.heading.setText("Самопроверка" if self.exam else "NESTY   /   Практика")
@@ -569,7 +559,7 @@ class Study(QDialog):
             source = f"x = {self.task.cases[0][0]}\n" + self.entry.toPlainText()
         if self.owner.confirm_changes():
             self.accept()
-            self.owner.load_program(None, source, self.task.python)
+            self.owner.load_program(None, source)
             self.owner.editor.document().setModified(True)
 
     def listen(self):

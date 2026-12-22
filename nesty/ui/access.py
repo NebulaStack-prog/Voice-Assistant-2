@@ -1,24 +1,35 @@
 """Common keyboard layer and display preferences for Nesty windows."""
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer
-from PySide6.QtGui import QKeySequence, QColor
+from PySide6.QtGui import QKeySequence, QColor, QPainter, QPainterPath, QRegion
 from PySide6.QtWidgets import (QApplication, QWidget, QPushButton, QCheckBox, QComboBox,
                                QLineEdit, QPlainTextEdit, QDialog, QColorDialog, QVBoxLayout,
                                QLabel, QMenu, QScrollArea, QSlider, QMessageBox, QListWidget)
 
-COMMON = """Единая справка по клавишам
-Ctrl+F1 – эта справка. Alt+F1 – где я. Shift+F8 – голосовая команда в текущем окне.
-Ctrl+пробел – пауза или продолжение. Ctrl+Shift+R – повтор речи.
-Ctrl+Shift+S – остановить. Ctrl+Shift+M – отключить или включить речь.
-Alt+плюс и Alt+минус – скорость. Ctrl+плюс и Ctrl+минус – размер текста.
-F2 – голоса, профили, цвета и масштаб интерфейса в главном окне.
-Ctrl+Alt+N – новая вкладка. Ctrl+Tab и Ctrl+Shift+Tab – переключение. Ctrl+W – закрыть.
-Ctrl+Z – отменить. Ctrl+Shift+Z – вернуть. Ctrl+Alt+Z – история правок. Ctrl+F – переменная или поиск по документу.
-Ctrl+Shift+K – удалить строку. Ctrl+Alt+D – дублировать. Alt+вверх и вниз – переместить.
-Alt+влево и вправо – между блоками. Shift+F9 – заменить строку. Ctrl+Alt+H – история переменной.
-В курсе F6 – теория. В документах Alt+вверх и вниз – абзац, Ctrl+PageUp и PageDown – страницы.
-Alt+PageUp и PageDown – заголовки. Ctrl+B – закладка. Ctrl+Shift+B – список закладок.
-Ctrl+O – документ. Ctrl+H в читалке – недавние документы, Ctrl+Shift+Delete – очистить историю.
-"""
+class RoundedDialog(QDialog):
+    """Clip the entire surface, including scroll areas at high zoom."""
+    def __init__(self, parent):
+        super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
+        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, False)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+
+    def paintEvent(self, event):
+        with QPainter(self) as painter:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setBrush(QColor(self.owner.bg))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.drawRoundedRect(self.rect(), 22, 22)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        path = QPainterPath()
+        path.addRoundedRect(self.rect(), 22, 22)
+        self.setMask(QRegion(path.toFillPolygon().toPolygon()))
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self.windowHandle():
+            self.windowHandle().startSystemMove()
+        else:
+            super().mousePressEvent(event)
 
 
 class FocusIndicator(QObject):
@@ -42,6 +53,9 @@ class FocusIndicator(QObject):
                 QTimer.singleShot(0, widget, lambda: reveal_control(widget))
         if not isinstance(widget, QWidget):
             return False
+        if kind == QEvent.Type.WindowStateChange and widget.isWindow():
+            if widget.isMaximized() or widget.isFullScreen():
+                widget.showNormal()
         if kind == QEvent.Type.Show and isinstance(widget, (QPushButton, QCheckBox, QComboBox,
                                                            QPlainTextEdit, QSlider, QLineEdit, QListWidget)):
             if not widget.accessibleName():
@@ -86,6 +100,7 @@ def reveal_control(widget):
 
 def reflow(dialog):
     """Allow scrolling if a dialog cannot fit in the available logical desktop."""
+    dialog.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, False)
     dialog.ensurePolished()
     layout = dialog.layout()
     if not layout:
@@ -142,14 +157,13 @@ class Access:
         return True
 
     def help_from(self, window):
-        from nesty.ui.reading import Panel
-        if getattr(window, "help_mode", False):
-            window.text.setFocus()
+        from nesty.ui.shortcuts import Shortcuts
+        if isinstance(window, Shortcuts):
+            window.search.setFocus()
             return
         self.cancel_voice()
         self.speech.stop()
-        dialog = Panel(self, help_text=self.help_text)
-        dialog.setParent(window, Qt.WindowType.Dialog)
+        dialog = Shortcuts(window, self)
         run_window(dialog, self)
         dialog.deleteLater()
 
@@ -159,7 +173,7 @@ class Access:
         label = focus.accessibleName() if focus else ""
         if window is self and self.panel.isVisible():
             try:
-                location = describe(self.editor.toPlainText(), self.python_mode, self.editor.textCursor().blockNumber()+1)
+                location = describe(self.editor.toPlainText(), False, self.editor.textCursor().blockNumber()+1)
             except ValueError:
                 location = "Строка " + str(self.editor.textCursor().blockNumber()+1)
             text = self.windowTitle() + ". " + label + ". " + location
@@ -252,9 +266,12 @@ class Access:
             side = round(34*self.factor)
             b.setFixedSize(side, side)
             b.setIconSize(b.size()*.55)
-        if self.factor > 1:
-            self.setFixedSize(self.screen().availableGeometry().size())
-            self.move(self.screen().availableGeometry().topLeft())
+        area = self.screen().availableGeometry()
+        side = round(self.base_side * self.factor)
+        center = self.geometry().center()
+        self.setFixedSize(min(side, area.width()-32), min(side, area.height()-48))
+        self.move(max(area.left(), min(center.x()-self.width()//2, area.right()-self.width())),
+                  max(area.top(), min(center.y()-self.height()//2, area.bottom()-self.height())))
         self.apply_access()
         if self.width() < 390*self.factor or self.height() < 370*self.factor:
             if not hasattr(self, "small_scroll"):
