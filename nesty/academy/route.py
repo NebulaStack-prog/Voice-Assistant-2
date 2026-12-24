@@ -36,7 +36,6 @@ class Stop(QPushButton):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         if route.phone:
             self.done = completed(route.owner.preferences, i)
-            self.practice = bool(STAGES[i].pattern)
             self.caption = STAGES[i].title
             state = "Выполнено" if self.done else "Открыть"
             name = f"Урок {i+1} из {len(STAGES)}. {self.caption}. {state}"
@@ -54,7 +53,6 @@ class Stop(QPushButton):
             group = GROUPS[i]
             solved = sum(map(route.completed, group))
             self.done = solved == len(group)
-            self.practice = False
             name = f"Блок {UNITS[i]}. Выполнено {solved} из {len(group)}"
             self.caption = UNITS[i].split(" · ")[-1]
             self.clicked.connect(lambda: route.show_tasks(i))
@@ -106,27 +104,22 @@ class Stop(QPushButton):
         p.scale(self.path.zoom, self.path.zoom)
         r = 23 if self.path.block else 28
         p.translate(r + 13, r + 10)
-        face, base = ("#74eade", "#218e92")
-        if self.path.block:
-            face, base = ("#ffdb88", "#b57832") if self.practice else ("#aed6f5", "#47789f")
-        if self.done:
-            face, base = MINT, "#209686"
+        face, base = (MINT, "#209686") if self.done else ("#bdbdbd", "#737373")
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor("#0c0b21"))
         p.drawEllipse(QPointF(0, 10), r, r)
         p.setBrush(QColor(base))
         p.drawEllipse(QPointF(0, 7), r, r)
         owner = self.path.route.owner
-        if owner.theme == "custom":
-            face, base = owner.fg, owner.fg
-        if self.hasFocus() and self.property("keyboardFocus") is not False:
+        focused = self.hasFocus() and self.property("keyboardFocus") is not False
+        if focused or self.i == self.path.route.index:
             p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(QColor(owner.focus_color), 3))
+            p.setPen(QPen(QColor(owner.focus_color if focused else owner.fg), 3 if focused else 2))
             p.drawEllipse(QPointF(0, 3), r + 8, r + 8)
         p.translate(0, 5 if self.isDown() else -2 if self.underMouse() else 0)
         p.setPen(Qt.PenStyle.NoPen)
         g = QLinearGradient(-r, -r, r * 0.4, r)
-        g.setColorAt(0, QColor(face).lighter(127 if owner.theme != "custom" else 100))
+        g.setColorAt(0, QColor(face).lighter(123))
         g.setColorAt(0.65, QColor(face))
         p.setBrush(g)
         p.drawEllipse(QPointF(), r, r)
@@ -135,7 +128,7 @@ class Stop(QPushButton):
         p.rotate(-35)
         p.drawEllipse(QPointF(0, -r * 0.77), r * 0.22, r * 0.065)
         p.restore()
-        p.setPen(QColor(owner.bg if owner.theme == "custom" else "#08232c"))
+        p.setPen(QColor("#10232c"))
         font = QFont("Segoe UI")
         font.setPixelSize(round(r * 0.73))
         font.setWeight(QFont.Weight.ExtraBold)
@@ -176,35 +169,33 @@ class Path(QWidget):
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        theme = self.route.owner.theme
         area = event.rect()
-        if theme == "dark":
-            for y in range(area.top() // 500 * 500, area.bottom() + 1, 500):
-                rng = random.Random(y + 75)
-                for _ in range(72):
-                    p.setPen(
-                        QPen(QColor(160, 218, 237, rng.randrange(50, 175)), rng.choice([1, 1.5, 2]))
-                    )
-                    p.drawPoint(rng.randrange(self.width()), y + rng.randrange(500))
-                for _ in range(4):
-                    x, cy = rng.randrange(self.width()), y + rng.randrange(500)
-                    p.setPen(QPen(QColor("#72b3c2"), 1.4))
-                    p.drawLine(x - 3, cy, x + 3, cy)
-                    p.drawLine(x, cy - 4, x, cy + 4)
+        dark = QColor(self.route.owner.bg).lightness() < 130
+        star = (160, 218, 237) if dark else (43, 87, 136)
+        for y in range(area.top() // 500 * 500, area.bottom() + 1, 500):
+            rng = random.Random(y + 75)
+            for _ in range(72):
+                p.setPen(
+                    QPen(QColor(*star, rng.randrange(50, 175)), rng.choice([1, 1.5, 2]))
+                )
+                p.drawPoint(rng.randrange(self.width()), y + rng.randrange(500))
+            for _ in range(4):
+                x, cy = rng.randrange(self.width()), y + rng.randrange(500)
+                p.setPen(QPen(QColor(*star), 1.4))
+                p.drawLine(x - 3, cy, x + 3, cy)
+                p.drawLine(x, cy - 4, x, cy + 4)
         for a, b in zip(self.nodes, self.nodes[1:]):
             start, end = [QPointF(n.geometry().center()) for n in (a, b)]
             mid = (start.y() + end.y()) / 2
             line = QPainterPath(start)
             line.cubicTo(start.x(), mid, end.x(), mid, end.x(), end.y())
-            color = (MINT if a.done else "#80acbf") if theme == "dark" else self.route.owner.fg
+            color = (MINT if dark else "#08776e") if a.done else ("#99a5b5" if dark else "#59667a")
             pen = QPen(QColor(color), 4 * self.zoom)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             if not self.block:
                 pen.setDashPattern([1.3, 2.8])
             p.setPen(pen)
             p.drawPath(line)
-        if theme == "custom" or self.width() < 260 * self.zoom:
-            return
         for j, i in enumerate(range(1, len(self.nodes), 4)):
             x = self.width() / 2 + (1 if j % 2 == 0 else -1) * min(144, self.width() * 0.29)
             scene(
@@ -212,7 +203,7 @@ class Path(QWidget):
                 (j * (1 + self.block // 7) + self.block) % 7,
                 x,
                 12 + self.step * (i + 0.62),
-                min(1, self.width() / 420),
+                min(1, self.width() / 420, max(0, (self.width()-self.nodes[0].width()) / 230)),
             )
 
 
@@ -258,7 +249,10 @@ class Route(QWidget):
         box.setContentsMargins(0, 2, 0, 2)
         box.setSpacing(4)
         self.courses = QButtonGroup(self)
-        strip = QHBoxLayout()
+        self.picker = QWidget()
+        self.picker.hide()
+        strip = QHBoxLayout(self.picker)
+        strip.setContentsMargins(0, 2, 0, 4)
         strip.setSpacing(12)
         strip.addStretch()
         accent = "#68dcff" if self.owner.theme == "dark" else self.owner.fg
@@ -282,10 +276,23 @@ class Route(QWidget):
             self.courses.addButton(tile, index)
             strip.addWidget(tile)
         strip.addStretch()
-        box.addLayout(strip)
+        box.addWidget(self.picker)
         selected = self.owner.preferences.value("course/phoneSelected", False, type=bool)
-        self.courses.button(int(selected)).setChecked(True)
-        self.courses.idToggled.connect(self.change_course)
+        self.active_id = int(selected)
+        self.courses.button(self.active_id).setChecked(True)
+        self.courses.idClicked.connect(self.change_course)
+        self.toggle = study.course_button
+        self.toggle.setIconSize(QSize(44, 32) * min(scale, 1.4))
+        self.toggle.setCheckable(True)
+        self.toggle.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.toggle.setStyleSheet(f"""
+            QToolButton {{padding:3px; border:2px solid transparent; border-radius:11px;}}
+            QToolButton:hover, QToolButton:checked {{border-color:{accent};}}
+            QToolButton[keyboardFocus=true]:focus {{border-color:{self.owner.focus_color};}}
+        """)
+        self.toggle.toggled.connect(self.toggle_picker)
+        self.update_icon()
+        QShortcut("Alt+0", study, activated=lambda: self.focus_course() if self.isVisible() else None)
         row = QHBoxLayout()
         self.back = QPushButton("←")
         self.back.setAutoDefault(True)
@@ -311,11 +318,11 @@ class Route(QWidget):
         self.resume.setMinimumHeight(round(38 * self.owner.factor))
         self.resume.clicked.connect(self.open_selected)
         self.resume.installEventFilter(self)
+        self.toggle.installEventFilter(self)
         for tile in self.courses.buttons():
             tile.installEventFilter(self)
         box.addWidget(self.resume)
         for key, fn in [
-            ("Alt+0", self.focus_course),
             ("Alt+1", self.show_blocks),
             ("Alt+2", self.show_selected),
             ("F1", self.repeat),
@@ -327,19 +334,35 @@ class Route(QWidget):
     def phone(self):
         return self.courses.checkedId() == 1
 
+    def update_icon(self):
+        active = self.courses.checkedButton()
+        self.toggle.setIcon(active.icon())
+        self.toggle.setAccessibleName(f"Выбрать курс, Alt+0. {active.accessibleName()}")
+        self.toggle.setToolTip(active.text())
+
+    def toggle_picker(self, visible):
+        self.picker.setVisible(visible)
+        if visible:
+            self.courses.checkedButton().setFocus()
+        else:
+            self.toggle.setFocus()
+
     def focus_course(self):
+        self.toggle.setChecked(True)
         self.courses.checkedButton().setFocus()
 
-    def change_course(self, index, checked):
-        if not checked:
-            return
+    def change_course(self, index):
         self.owner.speech.stop()
-        self.owner.preferences.setValue("course/phoneSelected", self.phone)
-        if self.phone:
-            self.show_phone()
-        else:
-            self.show_blocks()
-        self.focus_course()
+        self.toggle.setChecked(False)
+        self.update_icon()
+        if self.active_id != index:
+            self.active_id = index
+            self.owner.preferences.setValue("course/phoneSelected", self.phone)
+            if self.phone:
+                self.show_phone()
+            else:
+                self.show_blocks()
+        self.nodes[self.index].setFocus()
 
     def show_phone(self, index=None):
         self.group = STAGES
@@ -354,6 +377,7 @@ class Route(QWidget):
             self.study.open_task(self.selection)
 
     def open_phone(self, index):
+        self.toggle.setChecked(False)
         self.nodes[index].setFocus()
         self.owner.speech.stop()
         dialog = Mission(self.owner, index)
@@ -368,13 +392,20 @@ class Route(QWidget):
         dialog.deleteLater()
 
     def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.FocusIn and isinstance(obj, QToolButton) and self.owner.narrate.isChecked():
+            self.owner.say(obj.accessibleName())
+        if obj is self.toggle and event.type() == QEvent.Type.KeyPress:
+            if event.key() in (K.Key_Return, K.Key_Enter):
+                self.toggle.click()
+                return True
+            return super().eventFilter(obj, event)
         if event.type() == QEvent.Type.KeyPress and isinstance(obj, QToolButton):
             if event.key() in (K.Key_Left, K.Key_Up, K.Key_Right, K.Key_Down):
-                self.courses.button(int(event.key() in (K.Key_Right, K.Key_Down))).click()
+                delta = 1 if event.key() in (K.Key_Right, K.Key_Down) else -1
+                self.courses.button((self.courses.id(obj) + delta) % len(self.courses.buttons())).setFocus()
                 return True
             if event.key() in (K.Key_Return, K.Key_Enter):
                 obj.click()
-                self.nodes[self.index].setFocus()
                 return True
         if obj is self.resume and event.type() == QEvent.Type.KeyPress:
             if event.key() in (K.Key_Return, K.Key_Enter):
@@ -440,6 +471,7 @@ class Route(QWidget):
         return next((i for i, t in enumerate(GROUPS[row]) if not self.completed(t)), 0)
 
     def display(self, block, index):
+        self.toggle.setChecked(False)
         self.block = block
         self.back.setVisible(bool(block) and not self.phone)
         self.study.heading.setText(f"Блок {block:02}" if block and not self.phone else "Курсы")
@@ -466,7 +498,11 @@ class Route(QWidget):
         )
 
     def select(self, node):
+        previous = self.index
         self.index = node.i
+        if previous < len(self.nodes):
+            self.nodes[previous].update()
+        node.update()
         if self.phone:
             self.caption.setText(node.caption)
             self.selected_caption = node.caption

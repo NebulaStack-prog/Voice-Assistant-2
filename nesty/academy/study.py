@@ -1,9 +1,9 @@
 """Accessible, non-destructive course workspace with local practice and self-check."""
 import random
 from PySide6.QtCore import QEvent, Qt, QTimer, QRectF
-from nesty.ui.access import RoundedDialog
-from PySide6.QtGui import QPainter, QColor, QPen, QRadialGradient, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QApplication, QComboBox, QGridLayout, QHBoxLayout,
+from nesty.ui.access import RoundedDialog, course_colors
+from PySide6.QtGui import QFont, QTextCharFormat, QPainter, QColor, QPen, QRadialGradient, QKeySequence, QShortcut
+from PySide6.QtWidgets import (QApplication, QComboBox, QToolButton, QGridLayout, QHBoxLayout,
                                QLabel, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
                                QSizePolicy, QVBoxLayout, QWidget, QStackedWidget)
 from nesty.academy.route import Route
@@ -72,7 +72,13 @@ class Study(RoundedDialog):
         self.heading.setWordWrap(True)
         self.heading.setStyleSheet(f"font-size:{round(19*owner.factor)}px")
         self.heading.setTextFormat(Qt.TextFormat.PlainText)
-        top.addWidget(self.heading)
+        header = QHBoxLayout()
+        header.addWidget(self.heading)
+        self.course_button = QToolButton()
+        self.course_button.hide()
+        header.addWidget(self.course_button)
+        header.addStretch()
+        top.addLayout(header)
         top.addStretch()
         self.points = QLabel()
         self.points.setWordWrap(True)
@@ -190,6 +196,9 @@ class Study(RoundedDialog):
             QTimer.singleShot(0, self.report)
 
     def reject(self):
+        if self.course_button.isChecked():
+            self.course_button.setChecked(False)
+            return
         if self.route and self.lesson.isVisible() and not self.exam and not self.worker:
             self.show_map()
             return
@@ -235,6 +244,7 @@ class Study(RoundedDialog):
             self.pages.addWidget(self.route)
         self.heading.setText("Nesty Academy")
         self.map_button.hide()
+        self.course_button.show()
         self.pages.setCurrentWidget(self.route)
         self.setWindowTitle("Nesty Academy · Карта курса")
         self.route.refresh()
@@ -244,6 +254,8 @@ class Study(RoundedDialog):
         self.owner.speech.stop()
         self.pages.setCurrentWidget(self.lesson)
         self.setWindowTitle("Nesty Academy · Задание")
+        self.course_button.setChecked(False)
+        self.course_button.hide()
         self.map_button.show()
         self.fit()
         self.update_stats()
@@ -343,10 +355,25 @@ class Study(RoundedDialog):
         instruction = "Переменная x уже задана. Исправьте код." if program else ""
         if self.exam and task.kind == "short":
             instruction = "Короткий ответ. Для логических операций 1 означает истину, 0 – ложь."
-        text = f"{task.topic}\n\n" + ((instruction if self.exam else task.lesson) + "\n\n") + task.question
-        if task.source and not program:
-            text += "\n\n" + task.source
-        self.prompt.setPlainText(text)
+        surface = "#000000" if self.owner.contrast.isChecked() or self.owner.theme == "dark" else self.owner.bg
+        title, note, question, code = course_colors(surface)
+        if self.owner.contrast.isChecked():
+            title = note = code = question
+        self.prompt.clear()
+        cursor = self.prompt.textCursor()
+        for value, color, bold in (
+            (task.topic, title, True),
+            (instruction if self.exam else task.lesson, note, False),
+            (task.question, question, True),
+            (task.source if not program else "", code, False),
+        ):
+            if value:
+                style = QTextCharFormat()
+                style.setForeground(QColor(color))
+                style.setFontWeight(QFont.Weight.Bold if bold else QFont.Weight.Normal)
+                cursor.insertText(("\n\n" if cursor.position() else "") + value, style)
+        cursor.setPosition(0)
+        self.prompt.setTextCursor(cursor)
         self.entry.setAccessibleDescription(task.question if task.kind not in ("predict", "type") else task.source)
         self.feedback.setAccessibleDescription("")
         self.feedback.clear()
