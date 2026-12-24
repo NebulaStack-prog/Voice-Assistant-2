@@ -619,11 +619,13 @@ class Window(Workspace, Commands, Access, QWidget):
         self.speech.stop()
         self.greeting.stop()
         self.robot.animate(False)
-        dialog = Study(self, mode)
-        if mode == "continue":
-            dialog.show_map()
-        run_window(dialog, self)
-        dialog.deleteLater()
+        while mode:
+            dialog = Study(self, mode)
+            if mode == "continue":
+                dialog.show_map()
+            run_window(dialog, self)
+            mode = dialog.next_mode
+            dialog.deleteLater()
         self.robot.animate(self.motion.isChecked())
 
     def welcome(self):
