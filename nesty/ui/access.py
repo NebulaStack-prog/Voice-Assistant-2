@@ -5,6 +5,26 @@ from PySide6.QtWidgets import (QApplication, QWidget, QPushButton, QCheckBox, QC
                                QLineEdit, QPlainTextEdit, QDialog, QColorDialog, QVBoxLayout,
                                QLabel, QMenu, QScrollArea, QSlider, QMessageBox, QListWidget)
 
+def luminance(color):
+    def linear(x):
+        return x/12.92 if x <= .04045 else ((x+.055)/1.055)**2.4
+    return sum(k*linear(x) for k, x in zip((.2126, .7152, .0722), color.getRgbF()))
+
+
+def course_colors(background):
+    """Choose readable title, explanation, question and code colors against the actual surface."""
+    level = luminance(QColor(background))
+    ink = "#ffffff" if level <= .183 else "#101010" if level >= .2 else "#000000"
+    def readable(light, dark):
+        for color in (light, dark):
+            low, high = sorted((level, luminance(QColor(color))))
+            if (high + .05) / (low + .05) >= 4.5:
+                return color
+        return ink
+    return (readable("#79e7da", "#005952"), readable("#c3d2e6", "#374760"),
+            ink, readable("#ffd58b", "#773700"))
+
+
 class RoundedDialog(QDialog):
     """Clip the entire surface, including scroll areas at high zoom."""
     def __init__(self, parent):
@@ -214,10 +234,6 @@ class Access:
             bg = QColorDialog.getColor(QColor("#000000"), self, "Фон")
             if not bg.isValid():
                 return
-            def luminance(color):
-                def linear(x):
-                    return x/12.92 if x <= .04045 else ((x+.055)/1.055)**2.4
-                return sum(k*linear(x) for k, x in zip((.2126, .7152, .0722), color.getRgbF()))
             a, b = sorted([luminance(fg), luminance(bg)])
             if (b+.05)/(a+.05) < 4.5:
                 QMessageBox.information(self, "Недостаточно контраста", "Выберите более различимые цвета.")

@@ -78,6 +78,7 @@ class MissionTests(unittest.TestCase):
         QTest.keyClick(r.resume, K.Key_0, Qt.KeyboardModifier.AltModifier)
         self.assertTrue(r.courses.checkedButton().hasFocus())
         self.key(K.Key_Down)
+        self.key(K.Key_Return)
         self.assertEqual(len(r.nodes), len(STAGES))
         def solve():
             m = self.app.activeModalWidget()

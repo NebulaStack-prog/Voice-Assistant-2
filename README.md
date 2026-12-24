@@ -42,7 +42,7 @@ Press **Ctrl+T** on the home screen and **Enter** to resume the selected course.
 
 | Key | Action |
 |---|---|
-| Alt+0 | Focus the course icons, then use the arrow keys |
+| Alt+0 | Open course icons, choose with arrows and confirm with Enter |
 | F1 / F6 | Read the full computer science task or its theory |
 | Alt+1 / Alt+2 | Focus sections or exercises on the map |
 | Arrows / Enter | Select and open a section or exercise |
@@ -107,6 +107,6 @@ For microphone input when running from source, run `.\.venv\Scripts\python.exe p
 
 ![Server on a Phone course map and first lesson](docs/phone.png)
 
-![Nesty Academy showing the section map and the numbered exercises inside a section](docs/course.png)
+![Nesty Academy with the course picker closed and open](docs/course.png)
 
 © NESTIMS

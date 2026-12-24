@@ -3,7 +3,7 @@ import re
 from typing import NamedTuple
 
 from PySide6.QtCore import Qt, QTimer, QEvent
-from nesty.ui.access import RoundedDialog
+from nesty.ui.access import RoundedDialog, course_colors
 from PySide6.QtGui import QShortcut
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QProgressBar,
                                QPushButton, QScrollArea, QVBoxLayout, QWidget)
@@ -11,19 +11,25 @@ from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QProgressBar,
 
 class Stage(NamedTuple):
     title: str
-    task: str
+    context: str
+    question: str
     console: str
     hint: str
     result: str
     choices: tuple = ()
     pattern: str = ""
 
+    @property
+    def task(self):
+        return f"{self.context} {self.question}"
+
 
 STAGES = (
     Stage("Кто отдаёт страницу?",
           "Цель курса – открыть на телефоне страницу с текстом «Привет!» без интернета. "
           "В терминале Termux запустим программу, которая отдаёт файлы по запросу. "
-          "Браузер будет их запрашивать. Какая из этих программ играет роль сервера?",
+          "Браузер будет их запрашивать.",
+          "Какая из этих программ играет роль сервера?",
           "Браузер → запрос → программа в Termux\nБраузер ← страница ← программа в Termux",
           "Сервер отвечает на запросы. Клиент отправляет их.",
           "Обе программы могут работать на одном телефоне. Отдельная виртуальная машина не нужна.",
@@ -32,7 +38,8 @@ STAGES = (
            ("Файл index.html", "Файл содержит текст. Отдаёт его программа."))),
     Stage("Подготовь Python",
           "Termux – приложение с командной строкой для Android. Печатай команды после знака $ без самого знака. "
-          "В Python есть готовый веб-сервер. Пакеты устанавливает команда pkg install. Что введёшь для установки Python?",
+          "В Python есть готовый веб-сервер. Пакеты устанавливает команда pkg install.",
+          "Что введёшь для установки Python?",
           "$ python --version\npython: command not found",
           "После pkg install через пробел укажи имя пакета python.",
           "Теперь python --version показывает версию Python 3. На настоящем телефоне для установки нужен интернет.",
@@ -41,7 +48,8 @@ STAGES = (
            ("pkg install python", ""))),
     Stage("Создай папку сайта",
           "Сервер отдаёт файлы из текущей папки. Для сайта выделим отдельную папку site. "
-          "Команда mkdir создаёт папку, а cd переходит в неё. В каком порядке их выполнить?",
+          "Команда mkdir создаёт папку, а cd переходит в неё.",
+          "В каком порядке их выполнить?",
           "~   домашняя папка\nПапки site пока нет",
           "Сначала создай папку, затем войди в неё.",
           "Команда pwd покажет текущую папку. Путь должен заканчиваться на /site.",
@@ -49,7 +57,8 @@ STAGES = (
            ("Только mkdir site", "Папка создана, но ты всё ещё в домашней папке."))),
     Stage("Напиши страницу",
           "В папке site создай главную страницу. Команда echo выводит текст, а знак > записывает его в файл. "
-          "Команда ниже уже выполнена. Введи cat и имя файла, чтобы проверить результат.",
+          "Команда ниже уже выполнена.",
+          "Введи cat и имя файла, чтобы проверить результат.",
           "~/site $ echo 'Привет!' > index.html",
           "Введи cat, пробел и имя файла index.html.",
           "cat index.html вывела «Привет!». Сервер отдаст index.html при открытии корня сайта. "
@@ -57,7 +66,8 @@ STAGES = (
           pattern=r"cat\s+(?:\./)?index\.html"),
     Stage("Запусти сервер",
           "В папке site запускаем модуль Python http.server. Порт 8080 – номер, по которому браузер найдёт сервер. "
-          "Адрес 127.0.0.1 означает «это устройство». Выбери окончание команды для доступа только с телефона на порту 8080.",
+          "Адрес 127.0.0.1 означает «это устройство».",
+          "Выбери окончание команды для доступа только с телефона на порту 8080.",
           "~/site $ python -m http.server …",
           "Сначала порт, затем --bind и адрес этого устройства.",
           "Полная команда показана выше. Пока она работает, оставь Termux открытым и переключись в браузер телефона.",
@@ -65,22 +75,24 @@ STAGES = (
            ("8080 --bind 127.0.0.1", ""),
            ("8080 --bind 0.0.0.0", "Так сервер слушал бы все интерфейсы. Ограничь доступ самим телефоном."))),
     Stage("Открой сайт",
-          "В браузере того же телефона введи адрес. Начни с http://, добавь адрес из журнала, двоеточие и порт. "
-          "Сервер должен вернуть страницу «Привет!».",
+          "Браузер на телефоне должен показать страницу «Привет!».",
+          "Введи http://, адрес из журнала, двоеточие и порт.",
           "Serving HTTP on 127.0.0.1 port 8080",
           "Введи http://127.0.0.1:8080 без пробелов.",
           "Браузер запросил главную страницу. Код 200 означает, что сервер успешно ответил.",
           pattern=r"(?i:http://(?:127\.0\.0\.1|localhost)):8080(?:/(?:index\.html)?)?"),
     Stage("Исправь ошибку",
           "После перезапуска порт изменился. В примере ИИ посоветовал старый адрес. "
-          "Проверь его по журналу. Какой адрес теперь нужно ввести в браузере телефона?",
+          "Проверь его по журналу.",
+          "Какой адрес теперь нужно ввести в браузере телефона?",
           "Журнал: Serving HTTP on 127.0.0.1 port 9000\nСовет ИИ: http://127.0.0.1:8080",
           "Измени только номер после двоеточия на 9000.",
           "При смене порта меняется и адрес страницы. Сверяй совет с тем, что сообщает программа.",
           pattern=r"(?i:http://(?:127\.0\.0\.1|localhost)):9000(?:/(?:index\.html)?)?"),
     Stage("Останови сервер",
           "Вернись в Termux. Пока сервер обслуживает запросы, приглашение $ не видно. "
-          "Чтобы завершить процесс, отправь сигнал прерывания. Как это сделать?",
+          "Чтобы завершить процесс, отправь сигнал прерывания.",
+          "Как это сделать?",
           "GET / HTTP/1.1   200 OK\nСервер работает",
           "Нажми Ctrl+C. В Termux можно использовать клавишу CTRL на дополнительной панели и букву C.",
           "Появилось приглашение $. Сервер остановлен, файл остался. Для повторного запуска в папке site "
@@ -121,15 +133,17 @@ class Mission(RoundedDialog):
         self.pending = False
         dark = owner.theme == "dark"
         bg = "#101c30" if dark else owner.bg
-        ink = "#74eade" if dark else owner.fg
+        ink, note, question, code = course_colors(bg)
         panel = "#091323" if dark else owner.bg
         size = round(16 * owner.factor)
         self.setStyleSheet(f"""
             QDialog, QWidget#page {{background:{bg};border-radius:22px;}}
             QLabel, QLineEdit, QPushButton {{font-size:{size}px; color:{owner.fg};}}
             QLabel#accent {{color:{ink};font-weight:bold;}}
-            QLabel#headline {{font-size:{round(size*1.6)}px;font-weight:bold;}}
-            QLabel#terminal, QLineEdit {{background:{panel};color:{ink}; border:1px solid {ink};
+            QLabel#task {{color:{note};}}
+            QLabel#question {{color:{question};font-weight:bold;}}
+            QLabel#headline {{color:{ink};font-size:{round(size*1.6)}px;font-weight:bold;}}
+            QLabel#terminal, QLineEdit {{background:{panel};color:{code}; border:1px solid {ink};
                 border-radius:12px; padding:14px; font-family:Consolas,monospace;}}
             QLineEdit:focus, QPushButton:focus {{border:2px solid {owner.focus_color};}}
             QProgressBar {{border:0; background:{panel}; border-radius:4px;}}
@@ -168,6 +182,7 @@ class Mission(RoundedDialog):
         box.addWidget(self.bar)
         self.title = label("headline")
         self.task = label("task")
+        self.question = label("question")
         self.console = label("terminal")
         self.console.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.entry = QLineEdit()
@@ -213,7 +228,8 @@ class Mission(RoundedDialog):
         self.banner.setText(f"СЕРВЕР НА ТЕЛЕФОНЕ   ·   СИМУЛЯЦИЯ   {self.index+1} / {len(STAGES)}")
         self.bar.setValue(self.index)
         self.title.setText(self.stage.title)
-        self.task.setText(self.stage.task)
+        self.task.setText(self.stage.context)
+        self.question.setText(self.stage.question)
         self.console.setText(self.stage.console)
         self.feedback.setText("Команды учебные. На устройстве ничего не запускается." if not self.index else "")
         self.entry.clear()

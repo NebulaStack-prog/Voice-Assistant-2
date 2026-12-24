@@ -121,16 +121,22 @@ class MapTests(unittest.TestCase):
 
     def test_course_icons_and_shortcuts(self):
         from nesty.ui.shortcuts import Shortcuts
+        self.assertFalse(self.r.picker.isVisible())
+        self.d.course_button.click()
         for button in self.r.courses.buttons():
             self.assertTrue(button.isVisible())
             self.assertFalse(button.icon().isNull())
             self.assertTrue(button.accessibleName())
         self.key(Qt.Key.Key_0, Qt.KeyboardModifier.AltModifier)
         self.key(Qt.Key.Key_Right)
-        self.assertTrue(self.r.phone)
-        self.key(Qt.Key.Key_Left)
         self.assertFalse(self.r.phone)
         self.key(Qt.Key.Key_Return)
+        self.assertFalse(self.r.picker.isVisible())
+        self.assertTrue(self.r.phone)
+        self.key(Qt.Key.Key_0, Qt.KeyboardModifier.AltModifier)
+        self.key(Qt.Key.Key_Left)
+        self.key(Qt.Key.Key_Return)
+        self.assertFalse(self.r.phone)
         self.assertTrue(self.r.nodes[self.r.index].hasFocus())
         h = Shortcuts(self.d, self.w)
         self.addCleanup(h.reject)
@@ -160,3 +166,44 @@ class MapTests(unittest.TestCase):
                 self.app.processEvents()
                 self.assertFalse(dialog.isFullScreen() or dialog.isMaximized())
                 self.assertNotEqual(dialog.size(), dialog.screen().availableGeometry().size())
+
+    def test_cancel_course_choice(self):
+        self.d.course_button.click()
+        self.key(Qt.Key.Key_Right)
+        self.key(Qt.Key.Key_Escape)
+        self.assertFalse(self.r.phone)
+        self.assertFalse(self.r.picker.isVisible())
+        self.assertTrue(self.d.course_button.hasFocus())
+        self.key(Qt.Key.Key_Return)
+        self.assertTrue(self.r.picker.isVisible())
+        self.r.courses.checkedButton().click()
+        self.assertFalse(self.r.picker.isVisible())
+
+    def test_map_palette_and_art(self):
+        from unittest.mock import patch
+        from nesty.academy.sky import scene
+        self.r.show_tasks(0)
+        node = self.r.nodes[0]
+        for theme in ("light", "dark", "custom"):
+            self.w.theme = theme
+            self.w.fg = "#ff69bb"
+            objects = []
+            def record(painter, number, *args):
+                objects.append(number)
+                scene(painter, number, *args)
+            with patch("nesty.academy.route.scene", record):
+                self.r.path.grab()
+                self.assertTrue(objects)
+            for done in (False, True):
+                node.done = done
+                image = node.grab().toImage()
+                color = image.pixelColor(image.width()//3, image.height()//2)
+                self.assertEqual(color.red() == color.green() == color.blue(), not done)
+
+    def test_question_emphasis(self):
+        self.r.open_selected()
+        doc = self.d.prompt.document()
+        question = doc.find(self.d.task.question)
+        self.assertFalse(question.isNull())
+        self.assertGreater(question.charFormat().fontWeight(), doc.find(self.d.task.lesson).charFormat().fontWeight())
+        self.assertEqual(self.d.prompt.toPlainText().count(self.d.task.question), 1)
