@@ -321,13 +321,7 @@ class Route(QWidget):
         self.toggle.installEventFilter(self)
         for tile in self.courses.buttons():
             tile.installEventFilter(self)
-        self.smart_button = QPushButton("Умная практика")
-        self.smart_button.setAccessibleName("Умная практика, пять заданий, Ctrl+U")
-        self.smart_button.setAutoDefault(False)
-        self.smart_button.installEventFilter(self)
-        self.smart_button.clicked.connect(self.study.start_practice)
         box.addWidget(self.resume)
-        box.addWidget(self.smart_button)
         for key, fn in [
             ("Alt+1", self.show_blocks),
             ("Alt+2", self.show_selected),
@@ -413,9 +407,9 @@ class Route(QWidget):
             if event.key() in (K.Key_Return, K.Key_Enter):
                 obj.click()
                 return True
-        if event.type() == QEvent.Type.KeyPress and obj in (self.resume, self.smart_button):
+        if obj is self.resume and event.type() == QEvent.Type.KeyPress:
             if event.key() in (K.Key_Return, K.Key_Enter):
-                obj.click()
+                self.resume.click()
                 return True
             if event.key() in (K.Key_Up, K.Key_Down):
                 self.nodes[self.index].setFocus()
@@ -479,7 +473,6 @@ class Route(QWidget):
     def display(self, block, index):
         self.toggle.setChecked(False)
         self.block = block
-        self.smart_button.setVisible(not self.phone)
         self.back.setVisible(bool(block) and not self.phone)
         self.study.heading.setText(f"Блок {block:02}" if block and not self.phone else "Курсы")
         items = self.group if block else CATALOG

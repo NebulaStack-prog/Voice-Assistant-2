@@ -1,6 +1,5 @@
 import unittest
-from unittest.mock import patch
-from nesty.editor.engine import run, Bandit
+from nesty.editor.engine import run
 
 class EngineTests(unittest.TestCase):
     def test_sum(self):
@@ -15,19 +14,6 @@ class EngineTests(unittest.TestCase):
                 run(source)
     def test_empty(self):
         self.assertEqual(run(""), "")
-
-class BanditTests(unittest.TestCase):
-    def test_average(self):
-        b = Bandit()
-        b.update(1, 1)
-        b.update(1, -1)
-        self.assertEqual(b.n[1], 2)
-        self.assertEqual(b.q[1], 0)
-    def test_exploitation(self):
-        b = Bandit()
-        b.update(2, 1)
-        with patch("nesty.editor.engine.random.random", return_value=0.9):
-            self.assertEqual(b.choose(), 2)
 
 class LanguageUpdateTests(unittest.TestCase):
     def test_arithmetic(self):

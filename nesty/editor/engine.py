@@ -1,5 +1,4 @@
 import re
-import random
 import json
 import operator
 from nesty.editor.classroom import python_nodes
@@ -234,15 +233,3 @@ def run(source, python=False):
     for _, _, output, _ in trace(source, python, explain=False):
         pass
     return '\n'.join(output)
-
-
-class Bandit:
-    def __init__(self):
-        self.q = [0.0]*3; self.n = [0]*3
-    def choose(self):
-        if random.random() < .1: return random.randrange(3)
-        best = max(self.q)
-        return random.choice([i for i in range(3) if self.q[i] == best])
-    def update(self, a, r):
-        self.n[a] += 1
-        self.q[a] += (r-self.q[a])/self.n[a]

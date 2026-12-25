@@ -45,7 +45,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from nesty.editor.engine import Bandit, run, spoken_code
+from nesty.editor.engine import run, spoken_code
 from nesty.academy.study import Study
 from nesty.core.profiles import Profiles
 from nesty.academy import assignments
@@ -151,8 +151,6 @@ class Window(Workspace, Commands, Access, QWidget):
             preferences if preferences is not None else QSettings("NESTIMS", "Nesty")
         )
         self.preferences = Profiles(self.preferences)
-        self.agent = Bandit()
-        self.pending = None
         self.tone = Tone(self)
         self.speech = Speech(self)
         self.speech.fallback.connect(self.fallback)
@@ -341,14 +339,6 @@ class Window(Workspace, Commands, Access, QWidget):
             )
         )
         col.addWidget(self.output, 2)
-        row = QHBoxLayout()
-        col.addLayout(row)
-        self.feedback = []
-        for label, reward in (("Не помогло", -1), ("Помогло", 1)):
-            b = button(label, lambda checked=False, r=reward: self.rate(r))
-            row.addWidget(b)
-            self.feedback.append(b)
-        self.clear_rating()
         self.preferences_menu = QMenu(self)
         self.setup_commands()
         self.preferences_menu.addAction("Курсы · Ctrl+T", lambda: self.study())
@@ -399,8 +389,6 @@ class Window(Workspace, Commands, Access, QWidget):
             option.toggled.connect(self.apply_access)
         self.apply_access()
         self.auto = self.option("speech", "Озвучивать результат")
-        self.learn = self.option("learn", "Адаптивные подсказки")
-        self.learn.toggled.connect(self.clear_rating)
         self.motion = self.option("motion", "Анимация", True)
         self.motion.toggled.connect(self.robot.animate)
         self.robot.animate(self.motion.isChecked())
@@ -619,13 +607,11 @@ class Window(Workspace, Commands, Access, QWidget):
         self.speech.stop()
         self.greeting.stop()
         self.robot.animate(False)
-        while mode:
-            dialog = Study(self, mode)
-            if mode == "continue":
-                dialog.show_map()
-            run_window(dialog, self)
-            mode = dialog.next_mode
-            dialog.deleteLater()
+        dialog = Study(self, mode)
+        if mode == "continue":
+            dialog.show_map()
+        run_window(dialog, self)
+        dialog.deleteLater()
         self.robot.animate(self.motion.isChecked())
 
     def welcome(self):
@@ -838,7 +824,6 @@ class Window(Workspace, Commands, Access, QWidget):
             self.switch(True)
         source = self.editor.toPlainText()
         if self.debugger is None:
-            self.clear_rating()
             self.jump.hide()
             self.error_line = None
             self.result_title.show()
@@ -862,7 +847,6 @@ class Window(Workspace, Commands, Access, QWidget):
         self.error_line = None
         self.jump.hide()
         self.result_title.show()
-        self.clear_rating()
         if self.tones.isChecked():
             self.tone.play(detail, changes)
         delta = ". ".join(change_text(*c) for c in changes)
@@ -895,15 +879,6 @@ class Window(Workspace, Commands, Access, QWidget):
             self.result_title.hide()
             self.jump.show()
         result += "\n" + hint(result)
-        if self.learn.isChecked():
-            self.pending = self.agent.choose()
-            result += "\n" + [
-                "Проверь указанную строку.",
-                "Проверь имена переменных и синтаксис.",
-                "Пример: set x to 5, затем print x.",
-            ][self.pending]
-            for b in self.feedback:
-                b.show()
         self.output.setPlainText(result)
         self.output.setFocus()
         if self.auto.isChecked():
@@ -1043,7 +1018,6 @@ class Window(Workspace, Commands, Access, QWidget):
         self.error_line = None
         self.jump.hide()
         self.result_title.show()
-        self.clear_rating()
         self.pose("curious", "Редактирование")
 
     def voice_error(self, *args):
@@ -1067,23 +1041,10 @@ class Window(Workspace, Commands, Access, QWidget):
     def read_result(self):
         self.say(self.output.toPlainText() or "Нет результата")
 
-    def clear_rating(self):
-        self.pending = None
-        for b in self.feedback:
-            b.hide()
-
-    def rate(self, reward):
-        if self.pending is not None and self.learn.isChecked():
-            self.agent.update(self.pending, reward)
-            self.pose("happy", "Оценка учтена")
-            self.clear_rating()
-            self.editor.setFocus()
-
     def execute(self):
         self.debugger = None
         if self.panel.isHidden():
             self.switch(True)
-        self.clear_rating()
         self.output.clear()
         self.error_line = None
         self.jump.hide()
