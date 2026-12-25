@@ -7,7 +7,6 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QToolButton, QGridLayout
                                QLabel, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
                                QSizePolicy, QVBoxLayout, QWidget, QStackedWidget)
 from nesty.academy.route import Route
-from nesty.rl.practice import Practice, LABELS, LIMIT
 from nesty.academy.curriculum import CATALOG as COURSE, INDEX as BY_KEY, Progress, explanation, Task
 from nesty.audio.dictation import tokens
 from nesty.editor.engine import spoken_code
@@ -36,9 +35,6 @@ class Study(RoundedDialog):
             mode = self.collection[0]
         self.custom = isinstance(mode, Task)
         self.progress = Progress(owner.preferences)
-        self.next_mode = None
-        self.smart = Practice(self.progress) if mode == "smart" else None
-        self.practice_finished = False
         self.worker = self.task = None
         self.drafts = {t.key: owner.preferences.value("answers/"+t.key, "", type=str)
                        for t in COURSE if owner.preferences.contains("answers/"+t.key)}
@@ -171,7 +167,6 @@ class Study(RoundedDialog):
             QShortcut(QKeySequence(key), self, activated=fn)
         QShortcut(QKeySequence("F6"), self.lesson, activated=self.theory)
         QShortcut(QKeySequence("Ctrl+T"), self, activated=self.show_map)
-        QShortcut("Ctrl+U", self, activated=self.start_practice)
         self.scale(None)
         self.units.activated.connect(self.section)
         self.tasks.activated.connect(self.select)
@@ -194,26 +189,13 @@ class Study(RoundedDialog):
             for item in self.collection:
                 if owner.preferences.contains("answers/"+item.key):
                     self.drafts[item.key] = owner.preferences.value("answers/"+item.key, "", type=str)
-        if self.smart:
-            self.setWindowTitle("Nesty · Умная практика")
-            for widget in (self.units, self.tasks, self.actions[7], self.actions[8]):
-                widget.hide()
-            task = self.smart.draw()
         self.last_instruction = None
         self.jump(task)
         self.rearrange()
         if mode == "report":
             QTimer.singleShot(0, self.report)
 
-    def start_practice(self):
-        if self.route and self.route.isVisible() and not self.route.phone:
-            self.next_mode = "smart"
-            self.accept()
-
     def reject(self):
-        if self.smart and not self.worker:
-            self.show_map()
-            return
         if self.course_button.isChecked():
             self.course_button.setChecked(False)
             return
@@ -253,10 +235,6 @@ class Study(RoundedDialog):
         )
 
     def show_map(self):
-        if self.smart and not self.worker:
-            self.next_mode = "continue"
-            self.accept()
-            return
         if self.custom or self.exam or self.worker:
             return
         self.persist()
@@ -302,9 +280,6 @@ class Study(RoundedDialog):
             self.columns = columns
             for b in self.actions:
                 self.grid.removeWidget(b)
-            if self.practice_finished:
-                self.grid.addWidget(self.actions[0], 0, 0, 1, columns)
-                return
             for i, b in enumerate(visible):
                 self.grid.addWidget(b, i // columns, i % columns)
 
@@ -343,7 +318,7 @@ class Study(RoundedDialog):
         prefs.sync()
 
     def theory(self):
-        if not self.exam and not self.practice_finished:
+        if not self.exam:
             self.notify(self.task.lesson)
 
     def jump(self, task):
@@ -352,7 +327,7 @@ class Study(RoundedDialog):
         if self.task and not self.passed:
             self.drafts[self.task.key] = self.entry.toPlainText()
         self.task = task
-        if not self.exam and not self.custom and not self.smart:
+        if not self.exam and not self.custom:
             self.owner.preferences.setValue("course/last", task.key)
         self.passed = False
         self.hints = 0
@@ -368,9 +343,7 @@ class Study(RoundedDialog):
         self.tasks.setCurrentIndex(self.group.index(task))
         self.tasks.blockSignals(False)
         self.update_stats()
-        if self.smart:
-            self.heading.setText(f"Практика · {len(self.smart.seen)}/{LIMIT}")
-        elif not self.custom and not self.exam and self.pages.currentWidget() == self.lesson:
+        if not self.custom and not self.exam and self.pages.currentWidget() == self.lesson:
             self.heading.setText(f"Задание {self.group.index(task)+1} из {len(self.group)}")
         program = task.kind == "program"
         self.entry.single = not program
@@ -418,11 +391,6 @@ class Study(RoundedDialog):
         QTimer.singleShot(0, self, lambda: self.announce() if self.task is task else None)
 
     def update_stats(self):
-        if self.smart:
-            self.bar.setRange(0, LIMIT)
-            self.bar.setValue(len(self.smart.results))
-            self.points.setText(LABELS[self.smart.action])
-            return
         done = sum(bool(r[4]) for r in self.progress.records.values())
         self.bar.setRange(0, len(COURSE))
         self.bar.setValue(done)
@@ -440,12 +408,10 @@ class Study(RoundedDialog):
             self.last_instruction = task.question
             if task.source and task.kind != "program":
                 text += "\n" + task.source
-            if self.smart:
-                text = f"{self.heading.text()}. {self.points.text()}. {task.unit}. " + text
             self.read_task(text)
 
     def repeat(self):
-        if self.exam_finished or self.practice_finished:
+        if self.exam_finished:
             self.read_feedback()
             return
         self.read_task(self.prompt.toPlainText())
@@ -478,9 +444,6 @@ class Study(RoundedDialog):
                 self.read_feedback()
 
     def check(self):
-        if self.practice_finished:
-            self.show_map()
-            return
         if self.worker or self.exam_finished:
             return
         if self.passed:
@@ -512,10 +475,7 @@ class Study(RoundedDialog):
             self.notify(("Верно! " if correct else "") + why)
             return
         first = not self.progress.state(self.task)[4]
-        helped = self.task.key in self.assisted
-        self.progress.record(self.task, correct, helped)
-        if self.smart:
-            self.smart.answer(correct and not helped)
+        self.progress.record(self.task, correct, self.task.key in self.assisted)
         self.update_stats()
         if correct:
             self.passed = True
@@ -541,28 +501,6 @@ class Study(RoundedDialog):
                 self.entry.selectAll()
 
     def advance(self):
-        if self.smart and not self.worker:
-            if self.practice_finished:
-                self.show_map()
-                return
-            self.smart.skip()
-            if len(self.smart.seen) < LIMIT:
-                self.jump(self.smart.draw())
-                return
-            self.persist()
-            self.practice_finished = True
-            self.passed = True
-            self.update_stats()
-            self.heading.setText("Итоги практики")
-            self.points.clear()
-            for widget in (self.entry, self.prompt, self.map_button, *self.actions[1:]):
-                widget.hide()
-            self.actions[0].setText("К карте")
-            self.actions[0].setAccessibleName("К карте, Ctrl+Enter")
-            self.rearrange()
-            self.notify(self.smart.summary())
-            self.actions[0].setFocus()
-            return
         if self.collection and not self.worker:
             index = self.collection.index(self.task)
             if index + 1 == len(self.collection):
@@ -592,16 +530,16 @@ class Study(RoundedDialog):
             self.notify("Пример решения.\n" + self.task.solution.split("|")[0])
 
     def report(self):
-        if not self.exam and not self.custom and not self.practice_finished:
+        if not self.exam and not self.custom:
             score = self.owner.preferences.value("exam/score", -1, type=int)
             self.notify(self.progress.summary() + (f"\nСамопроверка – {score} из 7." if score >= 0 else ""))
 
     def practice(self):
-        if not self.smart and not self.exam and not self.custom:
+        if not self.exam and not self.custom:
             self.jump(self.progress.recommend())
 
     def exam_mode(self):
-        if self.worker or self.custom or self.smart:
+        if self.worker or self.custom:
             return
         if self.exam:
             if not self.exam_finished and QMessageBox.question(
@@ -641,7 +579,7 @@ class Study(RoundedDialog):
                     " Ctrl+K – к курсу.")
 
     def studio(self):
-        if self.practice_finished or self.exam or not self.actions[5].isEnabled():
+        if self.exam or not self.actions[5].isEnabled():
             return
         source = self.task.source
         if self.task.kind == "program":

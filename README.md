@@ -42,7 +42,6 @@ Press **Ctrl+T** on the home screen and **Enter** to resume the selected course.
 
 | Key | Action |
 |---|---|
-| Ctrl+U | Start five adaptive exercises on the computer science map |
 | Alt+0 | Open course icons, choose with arrows and confirm with Enter |
 | F1 / F6 | Read the full computer science task or its theory |
 | Alt+1 / Alt+2 | Focus sections or exercises on the map |
@@ -66,8 +65,6 @@ Press **Ctrl+T** on the home screen and **Enter** to resume the selected course.
 | [audio](nesty/audio) | Voice settings, speech, recognition and commands |
 | [ui](nesty/ui) | Accessibility, reader and mascot |
 | [core](nesty/core) | Profiles, documents, diagnostics and optional integrations |
-| [rl](nesty/rl) | Local practice policies and per-profile learning |
-| [research](research/study.md) | Reproducible simulations, charts and limitations |
 | [lessons](lessons) | Example classroom assignments |
 
 ## 🛠 Technology Stack
